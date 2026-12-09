@@ -29,6 +29,7 @@ import { attemptStep, isRuntimeSkip, type CaughtRuntimeSkip } from '../internal/
 import { settleExpectedFailure } from './expected-failure.ts';
 import { withAbort, withTimeout } from '@e2e-dev/core/lib/internal/time';
 import { AttemptTimeout, type AttemptBudget } from '@e2e-dev/core/lib/run/budget';
+import { uncaughtAppErrorFailure } from '@e2e-dev/core/lib/run/log-stream';
 import { classifyAttemptStatus, createTestScopes } from './execute.ts';
 import { planAttemptFixtures, type AttemptCleanup, type TestAttemptFixtures } from './fixture-pool.ts';
 import { captureFailureEvidence } from './failure-evidence.ts';
@@ -227,6 +228,8 @@ export function createStandaloneTestRun(env: StandaloneTestEnvironment, test: St
   /** Whether the run's turn came; a teardown before then leaves nothing to tear down. */
   let begun = false;
   let tearingDown: Promise<readonly SerializedError[]> | undefined;
+  /** Whether the body passed with failOnAppError on and no uncaught error, so the close checks again for those after it. */
+  let appErrorsAtClose = false;
   const serialize = (cause: unknown, phase: ErrorPhase): SerializedError =>
     serializeError(classifyError(cause), { phase, projectRoot: config.projectRoot, redact: env.redact });
   /** What a promise the test left rejected with after its turn ended. */
@@ -387,6 +390,11 @@ export function createStandaloneTestRun(env: StandaloneTestEnvironment, test: St
         if (lateSoft !== undefined) fail(lateSoft, 'body');
         // A callback the engine ran for the body (a route handler) fails on a path no step awaits.
         for (const cause of await env.guests.settlePhase(env.settle())) fail(cause, 'body');
+        if (failure === undefined && skipped === undefined && !env.signal.aborted && (pair.options.failOnAppError ?? env.target.failOnAppError) === true) {
+          const appErrors = uncaughtAppErrorFailure([steps.appLogs, ...env.guests.appLogStores()]);
+          if (appErrors === undefined) appErrorsAtClose = true;
+          else fail(appErrors, 'body');
+        }
       } finally {
         steps.phase = undefined;
         steps.owner = sessionOwner;
@@ -495,6 +503,9 @@ export function createStandaloneTestRun(env: StandaloneTestEnvironment, test: St
           }
         }
         for (const cause of await env.guests.settlePhase(env.settle())) errors.push(serialize(cause, 'afterEach'));
+        // The body ended with none, so every uncaught error here came after it: while the session's tools drove the app, or in teardown.
+        const appErrors = appErrorsAtClose ? uncaughtAppErrorFailure([steps.appLogs, ...env.guests.appLogStores()]) : undefined;
+        if (appErrors !== undefined) errors.push(serialize(appErrors, 'afterEach'));
         publication.abort();
         await realms.leave(started.realm).catch((cause: unknown) => errors.push(serialize(cause, 'afterAll')));
       } finally {

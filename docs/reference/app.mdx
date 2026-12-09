@@ -199,9 +199,9 @@ expect(await app.errors.snapshot()).toEqual([]);
 - e2e redacts `name`, `message`, and `stack`, and truncates each field at
   65,536 characters the same way as a log entry's `text`. Missing `name` or
   `stack` values default to `''`.
-- Uncaught errors don't fail a test on their own. Assert that
-  `await app.errors.snapshot()` is empty if you want the test to fail on
-  them.
+- Uncaught errors don't fail a test unless
+  [`failOnAppError`](/reference/config#failonapperror) is on. To fail one test
+  on them, assert that `await app.errors.snapshot()` is empty.
 
 `logs` and `errors` throw:
 

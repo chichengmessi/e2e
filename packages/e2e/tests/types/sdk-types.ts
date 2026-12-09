@@ -286,6 +286,11 @@ customExecutorObservation.keyboardVisible satisfies boolean | undefined;
 // @ts-expect-error telemetry is a boolean
 ({ targets, telemetry: 'off' }) satisfies E2EConfig;
 ({ targets: [{ engine, fullyParallel: false }], fullyParallel: true }) satisfies E2EConfig;
+({ targets: [{ engine, failOnAppError: false }], failOnAppError: true }) satisfies E2EConfig;
+// @ts-expect-error failOnAppError is a boolean
+({ targets, failOnAppError: 'on' }) satisfies E2EConfig;
+// @ts-expect-error a target's failOnAppError is a boolean
+({ targets: [{ engine, failOnAppError: 1 }] }) satisfies E2EConfig;
 ({ targets, snapshotPathTemplate: '__screenshots__/{testFilePath}/{arg}{ext}' }) satisfies E2EConfig;
 ({ targets, toPass: { timeout: 200, intervals: [10, 20] } }) satisfies E2EConfig;
 // @ts-expect-error Only timeout and intervals are valid in toPass config.
@@ -911,6 +916,11 @@ test('scoped', { requires: ['browser'] }, async () => {});
 test('scoped', { platforms: ['web'] }, async () => {});
 test('scoped to named targets', { targets: ['chromium'] }, async () => {});
 test.describe('scoped to named targets', { targets: ['chromium'] }, () => {});
+test.describe('strict about app errors', { failOnAppError: true }, () => {});
+test('planted bug', { failOnAppError: false }, async () => {});
+test.setup('strict setup', { sessions: ['member'], failOnAppError: true }, async () => {});
+// @ts-expect-error failOnAppError is a boolean
+test('planted bug', { failOnAppError: 'off' }, async () => {});
 test.setup('scoped setup', { sessions: ['member'], targets: ['chromium'] }, async () => {});
 // @ts-expect-error targets is a list of target names
 test('scoped', { targets: 'chromium' }, async () => {});

@@ -819,6 +819,11 @@ On screen, closest to what the locator asked for:
   passes. A failure evicts the entries no check confirmed. The cache settles
   when the body ends, so an `afterEach` check confirms nothing.
   [`cache.strict`](/reference/config#cache) holds as in a run.
+- **App errors.** With [`failOnAppError`](/reference/config#failonapperror)
+  on for the test, an error the app threw that nothing caught fails it when
+  the body ends. Once the test passed, `close_session` reports what the app
+  threw after that, while the session's tools drove it or during teardown,
+  as a `Cleanup (afterEach): APP_ERROR` line.
 - **Not part of it.** No test result, report, or trace page. Retries, and the
   test's `trace` and `video` modes, don't apply. The failure screenshot and
   `screen-at-failure.txt` land in the session's artifacts directory.
@@ -835,6 +840,7 @@ On screen, closest to what the locator asked for:
 | `NO_TESTS` | `test` selects no runnable test. The message names the cause, as for `e2e run`. |
 | `TEST_AMBIGUOUS` | `test` selects several tests. The message lists them as `file:line`. |
 | `SESSION_TEST_UNSUPPORTED` | The test is in a serial group, needs a setup test through `session` or `sessions`, or runs as several agents. |
+| `UNSUPPORTED_CAPABILITY` | `failOnAppError` is on for the test and the session doesn't report errors. The session closes before the test runs. |
 | `COLLECTION_ERROR` | A test file fails to collect, as for `e2e run`. |
 
 ## Running tests beside a session

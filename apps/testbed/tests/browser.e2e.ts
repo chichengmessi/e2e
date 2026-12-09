@@ -156,6 +156,24 @@ setTimeout(() => { throw new TypeError('thrown'); });
     expect(await texts(second.logs)).toEqual(['second tab']);
     expect((await second.errors.snapshot()).map((error) => error.message)).toEqual(['second tab']);
   });
+
+  test('failOnAppError passes a test whose page threw nothing', { failOnAppError: true }, async ({ app }) => {
+    expect(await app.errors.snapshot()).toEqual([]);
+  });
+
+  test(
+    'failOnAppError fails a test whose page threw',
+    { failOnAppError: true, fail: 'the page throws on purpose, and failOnAppError fails the test for it' },
+    async ({ app, screen }) => {
+      await screen.evaluate(() => {
+        setTimeout(() => {
+          throw new Error('thrown on purpose');
+        });
+        return null;
+      });
+      await expect.poll(async () => (await app.errors.snapshot()).length).toBe(1);
+    },
+  );
 });
 
 test('app.logs and app.errors start empty and stay separate for each client', { platforms: ['web'], tags: ['browser'] }, async ({ app, screen, launch }) => {

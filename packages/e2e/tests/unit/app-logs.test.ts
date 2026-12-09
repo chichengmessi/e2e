@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { defineEngine, type EngineEvent } from '@e2e-dev/core/lib/engine/index';
 import type { SessionEvent } from '@e2e-dev/core/lib/engine/session';
 import type { AppEvent, AppLogEntry } from '@e2e-dev/core/lib/engine/surface';
+import { uncaughtAppErrorFailure } from '@e2e-dev/core/lib/run/log-stream';
 import { processSecrets } from '@e2e-dev/core/lib/run/secrecy';
 import { StepRecorder } from '@e2e-dev/core/lib/run/steps';
 import type { AppError, LogEntry } from '@e2e-dev/core/lib/types';
@@ -847,5 +848,52 @@ describe('the engine contract', () => {
     await expect(openEngineSession(toy({ logs: 'yes' }))).rejects.toMatchObject({ code: 'ENGINE_FAILURE', message: expect.stringContaining('declares logs as string, not a boolean') });
     await expect(openEngineSession(toy({ errors: 1 }))).rejects.toMatchObject({ code: 'ENGINE_FAILURE', message: expect.stringContaining('declares errors as number, not a boolean') });
     expect((await openEngineSession(toy({ logs: false }))).reportsLogs).toBe(false);
+  });
+});
+
+describe('the failOnAppError failure', () => {
+  it('is none until an error nothing caught arrives: console errors and engine notices do not count', async () => {
+    const { report, steps } = await attempt();
+    report({ source: 'console', level: 'error', text: 'logged, not thrown' });
+    report({ source: 'error', level: 'error', text: 'engine notice', traceOnly: true });
+    expect(uncaughtAppErrorFailure([steps.appLogs])).toBeUndefined();
+  });
+
+  it('counts every error, the ones the cap dropped too, and quotes the first that arrived, one bounded line each', async () => {
+    const { report, steps } = await attempt();
+    report({ source: 'error', level: 'error', text: 'x', error: { name: 'TypeError', message: 'first line\nsecond line', stack: '' } });
+    report({ source: 'error', level: 'error', text: 'Uncaught (in promise) no name' });
+    report({ source: 'error', level: 'error', text: 'x', error: { name: 'RangeError', message: 'y'.repeat(400), stack: '' } });
+    report({ source: 'error', level: 'error', text: 'x', error: { name: 'Error', message: 'fourth', stack: '' } });
+    const appError = uncaughtAppErrorFailure([steps.appLogs]);
+    expect(appError).toMatchObject({ code: 'APP_ERROR', category: 'test' });
+    expect(appError?.message).toBe(
+      `the app threw 4 errors nothing caught, and failOnAppError is on: "TypeError: first line"; "Uncaught (in promise) no name"; "RangeError: ${'y'.repeat(228)}..."; and 1 more. Read them with app.errors, or set failOnAppError: false on a test that expects them`,
+    );
+
+    const many = await attempt();
+    for (let index = 0; index < 501; index += 1) many.report({ source: 'error', level: 'error', text: `error ${index}` });
+    expect(uncaughtAppErrorFailure([many.steps.appLogs])?.message).toMatch(/^the app threw 501 errors nothing caught, and failOnAppError is on: "error 0"; "error 1"; "error 2"; and 498 more\./);
+  });
+
+  it('reads every context of the test, oldest error first', async () => {
+    const own = await attempt();
+    const made = await attempt();
+    made.report({ source: 'error', level: 'error', text: 'made first' }, '2026-01-01T00:00:01.000Z');
+    own.report({ source: 'error', level: 'error', text: 'own second' }, '2026-01-01T00:00:02.000Z');
+    expect(uncaughtAppErrorFailure([own.steps.appLogs, made.steps.appLogs])?.message).toMatch(/^the app threw 2 errors nothing caught, and failOnAppError is on: "made first"; "own second"\./);
+  });
+
+  it('redacts with what the attempt knows when it fails, a secret that spans the name and message too', async () => {
+    const known = new Set<string>();
+    const redact = (text: string): string => [...known].reduce((each, secret) => each.replaceAll(secret, '[secret]'), text);
+    const { report, steps } = await attempt({}, { redact });
+    report({ source: 'error', level: 'error', text: 'x', error: { name: 'Error', message: 'hunter2 failed', stack: 'Error: hunter2 failed' } });
+    report({ source: 'error', level: 'error', text: 'x', error: { name: 'Token', message: 'abc: def', stack: '' } });
+
+    // Learned after both errors arrived.
+    known.add('hunter2');
+    known.add('Token: abc');
+    expect(uncaughtAppErrorFailure([steps.appLogs])?.message).toMatch(/^the app threw 2 errors nothing caught, and failOnAppError is on: "Error: \[secret\] failed"; "\[secret\]: def"\./);
   });
 });

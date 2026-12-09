@@ -12,7 +12,7 @@
 import { FIRST_SCREEN } from '../engine/contract.ts';
 import type { AppLogEntry, TargetSession } from '../engine/surface.ts';
 import { cutField, redactErrorParts } from '../engine/session-routes.ts';
-import { ConfigurationError, TestError } from '../internal/errors.ts';
+import { ConfigurationError, TestError, truncateUtf8 } from '../internal/errors.ts';
 import { rejectUnknownOptions } from '../internal/options.ts';
 import type { AppError, LogEntry, LogStream } from '../types.ts';
 import { registerProviderKeys } from './secrecy.ts';
@@ -27,6 +27,12 @@ const LOG_STREAM_LIMIT = 500;
 
 /** Every view `streams` made, so a caller can tell a log read from a call that looks like one. */
 const logStreams = new WeakSet<object>();
+
+/** Errors the `failOnAppError` failure quotes, the first to arrive; its count tells the rest. */
+const QUOTED_APP_ERRORS = 3;
+
+/** UTF-8 bytes of one quoted error, its first line only. */
+const QUOTED_APP_ERROR_BYTES = 240;
 
 /** One entry as the store keeps it, with its place in the one sequence both kinds share and the screen it came from, as the engine said. */
 interface Kept<T> {
@@ -83,6 +89,10 @@ export class AppLogStore {
   /** Calls to listeners not made yet, in the order the entries came, and whether they are being made now. */
   private readonly deliveries: (() => void)[] = [];
   private delivering = false;
+  /** How many errors nothing caught arrived, the ones the cap dropped among them. */
+  private uncaughtCount = 0;
+  /** The first errors that arrived, kept whatever the cap drops: the ones a `failOnAppError` failure quotes. */
+  private readonly firstUncaught: AppError[] = [];
 
   /** `redact` replaces the secrets the attempt knows: when an entry arrives, and again each time it is read or delivered. */
   constructor(private readonly redact: (text: string) => string) {}
@@ -110,7 +120,20 @@ export class AppLogStore {
 
     const { name, message, stack } = entry.error ?? { name: '', message: entry.text, stack: '' };
     const redacted = this.errors.redact({ at, name, message, stack });
-    this.keep(this.errors, this.uncaught, { index: this.last, ...origin, value: { ...redacted, name: cutField(redacted.name), message: cutField(redacted.message), stack: cutField(redacted.stack) } });
+    const error = { ...redacted, name: cutField(redacted.name), message: cutField(redacted.message), stack: cutField(redacted.stack) };
+    this.uncaughtCount += 1;
+    if (this.firstUncaught.length < QUOTED_APP_ERRORS) {
+      this.firstUncaught.push(error);
+    }
+
+    this.keep(this.errors, this.uncaught, { index: this.last, ...origin, value: error });
+  }
+
+  /** How many errors nothing caught arrived before `close`, and the first few, redacted with what the attempt knows now. */
+  uncaughtErrors(): { readonly count: number; readonly first: readonly AppError[] } {
+    // A test may set a provider key after the error arrived, as before a step.
+    registerProviderKeys(process.env);
+    return { count: this.uncaughtCount, first: this.firstUncaught.map((error) => this.errors.redact(error)) };
   }
 
   /** Ends the attempt's entries: nothing more is kept, and every subscription ends. What is kept stays readable. */
@@ -283,6 +306,58 @@ function isAbortSignal(value: unknown): value is AbortSignal {
     'removeEventListener' in value &&
     typeof value.removeEventListener === 'function'
   );
+}
+
+/**
+ * The failure of a test `failOnAppError` fails: how many errors nothing
+ * caught arrived in `stores` (the test's, and those of the contexts it
+ * made), with the first few quoted, one line each. Undefined when none did.
+ */
+export function uncaughtAppErrorFailure(stores: readonly AppLogStore[]): TestError | undefined {
+  const kept = stores.map((store) => store.uncaughtErrors());
+  const count = kept.reduce((sum, each) => sum + each.count, 0);
+  if (count === 0) {
+    return undefined;
+  }
+
+  const quoted = kept
+    .flatMap((each) => each.first)
+    .toSorted((a, b) => a.at.localeCompare(b.at))
+    .slice(0, QUOTED_APP_ERRORS)
+    .map(quoteAppError);
+  const more = count - quoted.length;
+  return new TestError(
+    'APP_ERROR',
+    `the app threw ${count === 1 ? 'an error' : `${count} errors`} nothing caught, and failOnAppError is on: ${quoted.join('; ')}${more > 0 ? `; and ${more} more` : ''}. Read them with app.errors, or set failOnAppError: false on a test that expects them`,
+  );
+}
+
+/**
+ * The refusal of a test `failOnAppError` turns on for a session whose handle
+ * reports no uncaught errors: such a test would pass whatever the app threw.
+ * The config's own `failOnAppError` is refused too, since it says what a pass
+ * means. Only the test's or its group's option turns off what it turned on.
+ */
+export function appErrorsUnsupported(
+  target: { readonly name: string; readonly engine: { readonly name: string } },
+  test: { readonly titlePath: readonly string[]; readonly file: string },
+  setByTest: boolean,
+): ConfigurationError {
+  const where = `target "${target.name}" (engine ${target.engine.name}) reports no uncaught app errors: the handle it opened declares no errors`;
+  return new ConfigurationError(
+    'UNSUPPORTED_CAPABILITY',
+    setByTest
+      ? `${where}, and test "${test.titlePath.join(' > ')}" in ${test.file} turns failOnAppError on in its own or its group's options; turn it off there, or keep the test off this target with its targets or platforms option`
+      : `${where}, and failOnAppError is on for it in the config; set failOnAppError on the targets whose engine reports errors instead, or failOnAppError: false on this one`,
+  );
+}
+
+/** The first line of `error` as it prints, `name: message`, bounded and quoted. */
+function quoteAppError(error: AppError): string {
+  const header = error.name === '' || error.message === '' ? error.name + error.message : `${error.name}: ${error.message}`;
+  const line = header.split('\n', 1)[0] ?? '';
+  const bounded = truncateUtf8(line, QUOTED_APP_ERROR_BYTES);
+  return JSON.stringify(bounded === line ? line : `${bounded}...`);
 }
 
 /** `entry` with its text and its location's URL redacted. */

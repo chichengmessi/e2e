@@ -25,6 +25,7 @@ import { captureFailureEvidence } from './failure-evidence.ts';
 import { createFixtures, testScreenshots } from './fixtures.ts';
 import { routeDownloads } from '@e2e-dev/core/lib/run/downloads';
 import { createLaunch } from './test-launch.ts';
+import { appErrorsUnsupported, uncaughtAppErrorFailure } from '@e2e-dev/core/lib/run/log-stream';
 import { WrittenScreenshots } from '@e2e-dev/core/lib/run/screenshots';
 import { publishAttempt } from '../expect/attempt.ts';
 import { PollScope, runInPollScope } from '@e2e-dev/core/lib/expect/poll-scope';
@@ -777,6 +778,7 @@ export class TargetExecutor implements SerialHost {
     };
     const inMemory = this.options.inMemory?.file === pair.test.file ? this.options.inMemory : undefined;
     let contextRecordings: ContextRecordings | undefined;
+    const failOnAppError = pair.options.failOnAppError ?? this.target.failOnAppError;
 
     // A rejection nobody caught, handed in by the process while this attempt
     // is in flight. Set while the body's race is pending, so the rejection
@@ -817,6 +819,10 @@ export class TargetExecutor implements SerialHost {
         shared?.session ??
         (await this.launchSession({ attemptId, session: pair.options.session, recordings }, artifacts.dir, attemptAbort.signal, record));
       openSession = session;
+      // Whether the session reports errors is known once its handle opens: a test that fails on them needs one that does.
+      if (failOnAppError && !session.reportsErrors) {
+        throw appErrorsUnsupported(this.target, pair.test, pair.options.failOnAppError === true);
+      }
       // A serial group's session serves one member at a time; what the app
       // logs from here is this attempt's.
       session.appLog.route((event, at) => {
@@ -1135,6 +1141,19 @@ export class TargetExecutor implements SerialHost {
         }
       }
       for (const cause of await guests.settlePhase(this.engine.settleAttempt(session))) recordFailure(cause, 'afterEach');
+
+      // Read once every hook and teardown settled, so an error the app threw
+      // during an `afterEach` counts too. The failure that came first, a
+      // skip, or an interrupt stays the verdict. The clients the test
+      // launched and left open close first, so an error one reports while it
+      // closes counts as it would have had the test disposed of it.
+      if (failure === undefined && skipped === undefined && !this.interruptSignal.aborted && failOnAppError) {
+        await guests.closeAll();
+        const appErrors = uncaughtAppErrorFailure([steps.appLogs, ...guests.appLogStores()]);
+        if (appErrors !== undefined) {
+          recordFailure(appErrors, 'body');
+        }
+      }
     } catch (cause) {
       recordFailure(cause, phase);
     } finally {

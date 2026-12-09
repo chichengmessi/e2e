@@ -11,6 +11,7 @@ import { storedRecordingsFor } from '@e2e-dev/core/lib/cache/rekeyed';
 import { classifyError, serializeError, type SerializedError } from '@e2e-dev/core/lib/internal/errors';
 import { Deadline } from '@e2e-dev/core/lib/internal/time';
 import { AttemptBudget } from '@e2e-dev/core/lib/run/budget';
+import { appErrorsUnsupported } from '@e2e-dev/core/lib/run/log-stream';
 import { WrittenScreenshots } from '@e2e-dev/core/lib/run/screenshots';
 import { replayIdentity } from '@e2e-dev/core/lib/run/sessions';
 import { startHost, type StandaloneHost, type StandaloneHostOptions } from '@e2e-dev/core/lib/run/standalone';
@@ -81,6 +82,11 @@ export async function openStandaloneAttempt(options: StandaloneAttemptOptions): 
     attempt = await host.openSession(options);
     let testRun: StandaloneTestRun | undefined;
     if (test !== undefined) {
+      // As in a run: whether the session reports errors is known once its handle opens, so a test that fails on them is refused before it runs.
+      if ((test.pair.options.failOnAppError ?? target.failOnAppError) === true && !attempt.session.reportsErrors) {
+        throw appErrorsUnsupported(target, test.pair.test, test.pair.options.failOnAppError === true);
+      }
+
       // The test's fixtures have a budget of their own, so a body its timeout
       // cut short cannot drive the session the agent uses afterwards. Its
       // agent steps replay and record as on a run's first attempt, and its

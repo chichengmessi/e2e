@@ -95,6 +95,7 @@ const TOP_LEVEL_KEYS = new Set([
   'cleanupTimeout',
   'retries',
   'failOnSkippedFailure',
+  'failOnAppError',
   'maxDuration',
   'workers',
   'fullyParallel',
@@ -189,6 +190,7 @@ function resolveConfig(raw: ProjectConfig, options: ConfigOptions): ResolvedConf
 
   const recordings = runRecordings(raw, cli);
   const fullyParallel = optionalBoolean(raw.fullyParallel, 'fullyParallel');
+  const failOnAppError = optionalBoolean(raw.failOnAppError, 'failOnAppError');
   const targets = resolveTargets(raw.targets, options.projectRoot, (target, where) => {
     // Read before the flag is consulted, so a broken value fails with or without it.
     const own = optionalBoolean(target.fullyParallel, `${where} fullyParallel`);
@@ -196,6 +198,7 @@ function resolveConfig(raw: ProjectConfig, options: ConfigOptions): ResolvedConf
       trace: targetRecording(recordings.trace, target.trace, `${where} trace`, 'trace'),
       video: targetRecording(recordings.video, target.video, `${where} video`, 'video'),
       fullyParallel: cli.fullyParallel ?? own ?? fullyParallel ?? false,
+      failOnAppError: optionalBoolean(target.failOnAppError, `${where} failOnAppError`) ?? failOnAppError ?? false,
     };
   });
   const tests = normalizeTests(raw.tests, options.projectRoot);
@@ -626,7 +629,8 @@ function computeConfigDigest(
   // reporter object changes nothing about what a run records, so it never
   // enters the digest either; the built-in ids digest as they always have,
   // so adding a reporter to a config leaves its cache valid.
-  // `failOnSkippedFailure` decides only the exit code, never what runs, and
+  // `failOnSkippedFailure` decides only the exit code, never what runs,
+  // `failOnAppError`, at the top or on a target, only a verdict, and
   // `maxDuration` only when the run stops. `fullyParallel`, at the top or on
   // a target, decides which worker runs a test, never what the test does.
   // A test filter decides what runs before any worker starts and never
@@ -640,6 +644,7 @@ function computeConfigDigest(
   const {
     expect: matchers,
     failOnSkippedFailure: _failOnSkippedFailure,
+    failOnAppError: _failOnAppError,
     maxDuration: _maxDuration,
     fullyParallel: _fullyParallel,
     // Where a screenshot is stored never changes what a step records.
