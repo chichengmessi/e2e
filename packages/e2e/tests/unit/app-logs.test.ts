@@ -2,14 +2,19 @@
  * `app.logs` and `app.errors`, and a window screen's: the console entries
  * and uncaught errors an engine reports, checked once by the session for the app log and
  * `onEvent`, kept whole for the attempt apart from the trace's app log,
- * read and delivered redacted, and refused on an engine that does not declare them.
+ * read and delivered redacted, and refused on an engine that does not declare them;
+ * and the app log file an attempt writes of them.
  */
 
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { runInNewContext } from 'node:vm';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { defineEngine, type EngineEvent } from '@e2e-dev/core/lib/engine/index';
 import type { SessionEvent } from '@e2e-dev/core/lib/engine/session';
 import type { AppEvent, AppLogEntry } from '@e2e-dev/core/lib/engine/surface';
+import { AppLogStore, writeAppLogFile, type AppLogLine } from '@e2e-dev/core/lib/run/log-stream';
 import { processSecrets } from '@e2e-dev/core/lib/run/secrecy';
 import { StepRecorder } from '@e2e-dev/core/lib/run/steps';
 import type { AppError, LogEntry } from '@e2e-dev/core/lib/types';
@@ -847,5 +852,102 @@ describe('the engine contract', () => {
     await expect(openEngineSession(toy({ logs: 'yes' }))).rejects.toMatchObject({ code: 'ENGINE_FAILURE', message: expect.stringContaining('declares logs as string, not a boolean') });
     await expect(openEngineSession(toy({ errors: 1 }))).rejects.toMatchObject({ code: 'ENGINE_FAILURE', message: expect.stringContaining('declares errors as number, not a boolean') });
     expect((await openEngineSession(toy({ logs: false }))).reportsLogs).toBe(false);
+  });
+});
+
+describe('the app log file', () => {
+  let root = '';
+
+  afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+  /** A fresh directory to write into. */
+  const artifactsDir = (): string => {
+    root = mkdtempSync(path.join(tmpdir(), 'e2e-app-log-'));
+    return root;
+  };
+
+  /** The file at `relative` under the directory, one parsed object per line. */
+  const read = (relative: string | undefined): unknown[] =>
+    readFileSync(path.join(root, relative ?? ''), 'utf8')
+      .split('\n')
+      .filter((line) => line !== '')
+      .map((line): unknown => JSON.parse(line));
+
+  it('holds the console entries and errors together, oldest first, told by kind, redacted with what the attempt knows when read', () => {
+    const known = new Set<string>();
+    const store = new AppLogStore(redactor(known));
+    store.push({ source: 'console', level: 'info', text: 'token hunter2' }, AT);
+    store.push({ source: 'error', level: 'error', text: 'x', error: { name: 'TypeError', message: 'x is undefined', stack: 'TypeError: x is undefined' } }, AT);
+    store.push({ source: 'console', level: 'error', text: 'failed', location: { url: 'https://shop.test/app.js', line: 4 } }, AT);
+    store.push({ source: 'network', level: 'error', text: 'GET /api 500' }, AT);
+
+    known.add('hunter2');
+    expect(store.lines()).toEqual([
+      { kind: 'log', at: AT, level: 'info', text: 'token [secret]' },
+      { kind: 'error', at: AT, name: 'TypeError', message: 'x is undefined', stack: 'TypeError: x is undefined' },
+      { kind: 'log', at: AT, level: 'error', text: 'failed', location: { url: 'https://shop.test/app.js', line: 4 } },
+    ]);
+  });
+
+  it('writes one JSON object per line under logs/, named after the context', async () => {
+    artifactsDir();
+    const lines: AppLogLine[] = [
+      { kind: 'log', at: AT, level: 'debug', text: 'line one\nline two', location: { url: 'https://shop.test/app.js', line: 3, column: 7 } },
+      { kind: 'error', at: AT, name: 'RangeError', message: 'out of range', stack: 'RangeError: out of range\n    at f (app.js:1:1)' },
+    ];
+
+    const relative = await writeAppLogFile(root, 'made', lines, (text) => text);
+
+    expect(relative).toBe('logs/made.jsonl');
+    expect(readFileSync(path.join(root, 'logs/made.jsonl'), 'utf8').split('\n')).toHaveLength(3);
+    expect(read(relative)).toEqual(lines);
+  });
+
+  it('writes nothing for no lines', async () => {
+    artifactsDir();
+
+    expect(await writeAppLogFile(root, 'default', [], (text) => text)).toBeUndefined();
+    expect(existsSync(path.join(root, 'logs'))).toBe(false);
+  });
+
+  it('keeps a file already at its path, such as one the engine wrote, and takes the next free name, one no reused context name makes', async () => {
+    artifactsDir();
+    mkdirSync(path.join(root, 'logs'));
+    writeFileSync(path.join(root, 'logs/default.jsonl'), 'the engine\'s own\n');
+    writeFileSync(path.join(root, 'logs/default~copy2.jsonl'), 'another\n');
+
+    const relative = await writeAppLogFile(root, 'default', [{ kind: 'log', at: AT, level: 'info', text: 'ours' }], (text) => text);
+
+    expect(relative).toBe('logs/default~copy3.jsonl');
+    expect(read(relative)).toEqual([{ kind: 'log', at: AT, level: 'info', text: 'ours' }]);
+    expect(readFileSync(path.join(root, 'logs/default.jsonl'), 'utf8')).toBe('the engine\'s own\n');
+    expect(readFileSync(path.join(root, 'logs/default~copy2.jsonl'), 'utf8')).toBe('another\n');
+  });
+
+  it('fails when the directory cannot be made, writing nothing', async () => {
+    artifactsDir();
+    writeFileSync(path.join(root, 'logs'), 'a file where the directory goes');
+
+    await expect(writeAppLogFile(root, 'default', [{ kind: 'log', at: AT, level: 'info', text: 'ours' }], (text) => text)).rejects.toMatchObject({ code: 'EEXIST' });
+    expect(readFileSync(path.join(root, 'logs'), 'utf8')).toBe('a file where the directory goes');
+  });
+
+  it('redacts every text field again as it writes, a secret that spans an error\'s name and message included', async () => {
+    artifactsDir();
+    const known = new Set<string>();
+    const store = new AppLogStore(redactor(known));
+    store.push({ source: 'console', level: 'info', text: 'token hunter2', location: { url: 'https://shop.test/?t=hunter2' } }, AT);
+    store.push({ source: 'error', level: 'error', text: 'x', error: { name: 'Token', message: 'abc failed', stack: 'Token: abc failed' } }, AT);
+    // Read before the attempt learned the secrets: the writer's own redactor knows them.
+    const lines = store.lines();
+
+    known.add('hunter2');
+    known.add('Token: abc');
+    const relative = await writeAppLogFile(root, 'default', lines, redactor(known));
+
+    expect(read(relative)).toEqual([
+      { kind: 'log', at: AT, level: 'info', text: 'token [secret]', location: { url: 'https://shop.test/?t=[secret]' } },
+      { kind: 'error', at: AT, name: '', message: '[secret] failed', stack: '[secret] failed' },
+    ]);
   });
 });

@@ -13,6 +13,7 @@ import { keeps, type Keep } from './recording-modes.ts';
 import { withTimeout } from '@e2e-dev/core/lib/internal/time';
 import { artifactFile, type AttemptArtifacts } from '@e2e-dev/core/lib/run/artifacts';
 import type { SessionReport } from '@e2e-dev/core/lib/run/automation-session';
+import { writeAppLogFile } from '@e2e-dev/core/lib/run/log-stream';
 import type { AttemptRecord } from './records.ts';
 import type { StepRecorder } from '@e2e-dev/core/lib/run/steps';
 
@@ -54,8 +55,8 @@ interface Held {
 export interface AttemptGuestOptions {
   /** The attempt's own video rule, undefined when it records none: a session's video is kept, or dropped, by the same rule. */
   readonly keep: Keep | undefined;
-  /** Goes before a context's directory and its video's file name. A serial group's members share one artifact directory and name their contexts alike, so each passes its own. */
-  readonly videoPrefix: string;
+  /** Goes before a context's directory and the file names of its video and app log. A serial group's members share one artifact directory and name their contexts alike, so each passes its own. */
+  readonly filePrefix: string;
   /** How long to wait for a cancelled launch that has yet to return a session. */
   readonly cleanupTimeout: number;
 }
@@ -63,8 +64,8 @@ export interface AttemptGuestOptions {
 export class AttemptGuestSessions {
   /** The sessions of the contexts the test made, which the attempt closes. */
   private readonly sessions: Held[] = [];
-  /** The contexts' recorders, each filing into the attempt's record. */
-  private readonly recorders: StepRecorder[] = [];
+  /** The contexts' recorders, each filing into the attempt's record, with the name its app log file takes. */
+  private readonly recorders: { readonly recorder: StepRecorder; readonly name: GuestName }[] = [];
   /** Opening a context starts before the first await so teardown can cancel it. */
   private readonly opening = new Map<AbortController, Opening>();
   private readonly videos: HeldVideo[] = [];
@@ -135,14 +136,14 @@ export class AttemptGuestSessions {
 
   /**
    * Ends the attempt's part in the contexts the test made: closes them, then
-   * keeps or drops the videos they handed over by how the attempt ended.
-   * Returns what closing found. Call it once the status is set and before
-   * the artifacts settle.
+   * keeps or drops the videos they handed over by how the attempt ended,
+   * and writes each context's app log file. Returns what closing found.
+   * Call it once the status is set and before the artifacts settle.
    */
   async settle(status: AttemptRecord['status']): Promise<readonly E2EError[]> {
     await this.closeAll();
     this.filing = false;
-    for (const recorder of this.recorders) recorder.cutOff();
+    for (const { recorder } of this.recorders) recorder.cutOff();
     const { sink } = this.artifacts;
     const kept = this.options.keep !== undefined && keeps(this.options.keep, status);
     /** The files kept so far of each context, by its key. */
@@ -159,12 +160,21 @@ export class AttemptGuestSessions {
       const part = (parts.get(video.key) ?? 0) + 1;
       parts.set(video.key, part);
       // `~` is in no context's name, so a part's file is no other context's: one named `guest-part2` keeps `guest-part2.webm`.
-      const file = path.posix.join(VIDEO_DIR, `${this.options.videoPrefix}${video.key}${part === 1 ? '' : `~part${part}`}${path.extname(video.file)}`);
+      const file = path.posix.join(VIDEO_DIR, `${this.options.filePrefix}${video.key}${part === 1 ? '' : `~part${part}`}${path.extname(video.file)}`);
       try {
         // Moved beside the test's own video, where a context's has always been kept.
         await mkdir(path.join(sink.dir, VIDEO_DIR), { recursive: true });
         await rename(video.file, path.join(sink.dir, file));
         sink.register('video', file, { actor: video.actor, ...(video.startedAt === undefined ? {} : { startedAt: video.startedAt }) });
+      } catch (cause) {
+        this.failures.push(classifyError(cause));
+      }
+    }
+    // Written before the attempt releases the contexts' secrets: each recorder redacts with its context's ledger and the test's.
+    for (const { recorder, name } of this.recorders) {
+      try {
+        const file = await writeAppLogFile(sink.dir, `${this.options.filePrefix}${name.key}`, recorder.appLogs.lines(), (text) => recorder.redactText(text));
+        if (file !== undefined) sink.register('log', file, { actor: name.name });
       } catch (cause) {
         this.failures.push(classifyError(cause));
       }
@@ -201,7 +211,7 @@ export class AttemptGuestSessions {
     const report: SessionReport = {
       steps: (own) => {
         const recorder = this.steps.forContext(made.name, own);
-        this.recorders.push(recorder);
+        this.recorders.push({ recorder, name: made });
         return recorder;
       },
       artifacts: (own) => this.artifactsOf(made, own),
@@ -249,7 +259,7 @@ export class AttemptGuestSessions {
    * `video` says, as the test asked for that one by name.
    */
   private artifactsOf({ name: actor, key }: GuestName, own: Parameters<SessionReport['artifacts']>[0]): AttemptArtifacts {
-    const filed = this.artifacts.forContext({ actor, segments: [CONTEXT_DIR, `${this.options.videoPrefix}${key}`], ...own });
+    const filed = this.artifacts.forContext({ actor, segments: [CONTEXT_DIR, `${this.options.filePrefix}${key}`], ...own });
     this.dirs.push(filed.dir);
     /** A context the attempt settled without may still be closing: what it produces from then on is in no record. */
     const refuseLate = (): void => {

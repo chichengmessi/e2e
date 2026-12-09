@@ -172,6 +172,9 @@ Behavior:
   Secrets learned later only match if they appear in full before the cut.
 - Each attempt, retry, serial group member and context opened by the
   [`launch` fixture](/reference/context#launch) starts with an empty stream.
+- When the attempt ends, e2e writes what `logs` and `errors` kept to a
+  file in the test's results directory, one per context. See
+  [App log files](/reference/config#app-log-files).
 - Entries arrive asynchronously. Wait for the expected UI change, or use
   [`expect.poll`](/reference/expect#polling-a-value), before calling
   `snapshot()`.

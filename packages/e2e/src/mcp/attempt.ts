@@ -93,7 +93,7 @@ export async function openStandaloneAttempt(options: StandaloneAttemptOptions): 
         target: replayIdentity(target), recordings: storedRecordingsFor(config.cache),
       });
       const cache = recordings?.cache();
-      guests = new AttemptGuestSessions(attempt.steps, attempt.artifacts, { keep: undefined, videoPrefix: '', cleanupTimeout: config.cleanupTimeout });
+      guests = new AttemptGuestSessions(attempt.steps, attempt.artifacts, { keep: undefined, filePrefix: '', cleanupTimeout: config.cleanupTimeout });
       const environment = {
         ...attempt.environment,
         attempt: { ...attempt.environment.attempt, titlePath: test.pair.test.titlePath },

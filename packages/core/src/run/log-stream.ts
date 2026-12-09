@@ -9,6 +9,8 @@
  * megabytes in a loop holds no more than the cap times the entries kept.
  */
 
+import { mkdir, open, type FileHandle } from 'node:fs/promises';
+import path from 'node:path';
 import { FIRST_SCREEN } from '../engine/contract.ts';
 import type { AppLogEntry, TargetSession } from '../engine/surface.ts';
 import { cutField, redactErrorParts } from '../engine/session-routes.ts';
@@ -35,6 +37,12 @@ interface Kept<T> {
   readonly screenId: string | undefined;
   readonly firstScreen: boolean;
 }
+
+/** Where an attempt's app log files go, one per context; a report path, so POSIX. */
+const APP_LOG_DIR = 'logs';
+
+/** One line of an attempt's app log file: a console entry or an uncaught error, told apart by `kind`. */
+export type AppLogLine = ({ readonly kind: 'log' } & LogEntry) | ({ readonly kind: 'error' } & AppError);
 
 /** One kind the store keeps: its buffers, each capped on its own, and the subscriptions that take each new entry. */
 interface Kind<T> {
@@ -116,6 +124,17 @@ export class AppLogStore {
   /** Ends the attempt's entries: nothing more is kept, and every subscription ends. What is kept stays readable. */
   close(): void {
     this.ended.abort();
+  }
+
+  /** Every entry kept, console entries and errors, oldest first, redacted with what the attempt knows by now. */
+  lines(): readonly AppLogLine[] {
+    registerProviderKeys(process.env);
+    return [
+      ...this.logs.buffers.flat().map((kept) => ({ index: kept.index, line: { kind: 'log', ...this.logs.redact(kept.value) } satisfies AppLogLine })),
+      ...this.uncaught.map((kept) => ({ index: kept.index, line: { kind: 'error', ...this.errors.redact(kept.value) } satisfies AppLogLine })),
+    ]
+      .toSorted((a, b) => a.index - b.index)
+      .map(({ line }) => line);
   }
 
   /** `logs` and `errors` of `app`, or of one window screen. */
@@ -293,4 +312,48 @@ function redactLogEntry(entry: LogEntry, redact: (text: string) => string): LogE
     text: redact(entry.text),
     ...(location === undefined ? {} : { location: { ...location, url: redact(location.url) } }),
   };
+}
+
+/**
+ * Writes `lines` as an app log file, `logs/<name>.jsonl` under `dir`: one
+ * JSON object per line, oldest first, each text field redacted with
+ * `redact`. The name is claimed exclusively, so a file already there, one a
+ * test wrote say, is never replaced: the first free `<name>~copy2.jsonl`,
+ * `<name>~copy3.jsonl`, ... is taken instead, which no context's own name
+ * makes: a context's name has no `~`, and its file name has one only first
+ * or last.
+ * Returns the file's path under `dir`, or undefined when there are no
+ * lines: no file is written then.
+ */
+export async function writeAppLogFile(dir: string, name: string, lines: readonly AppLogLine[], redact: (text: string) => string): Promise<string | undefined> {
+  if (lines.length === 0) {
+    return undefined;
+  }
+
+  await mkdir(path.join(dir, APP_LOG_DIR), { recursive: true });
+  for (let copy = 1; ; copy += 1) {
+    const relative = path.posix.join(APP_LOG_DIR, `${name}${copy === 1 ? '' : `~copy${copy}`}.jsonl`);
+    let file: FileHandle;
+    try {
+      file = await open(path.join(dir, relative), 'wx');
+    } catch (cause) {
+      if ((cause as NodeJS.ErrnoException).code === 'EEXIST') {
+        continue;
+      }
+
+      throw cause;
+    }
+
+    // Line by line: all of them as one string could pass the longest string the runtime makes.
+    try {
+      for (const line of lines) {
+        const kept: AppLogLine = line.kind === 'log' ? { kind: 'log', ...redactLogEntry(line, redact) } : redactErrorParts(line, redact);
+        await file.write(`${JSON.stringify(kept)}\n`);
+      }
+    } finally {
+      await file.close();
+    }
+
+    return relative;
+  }
 }

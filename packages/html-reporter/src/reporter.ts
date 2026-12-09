@@ -86,7 +86,7 @@ async function pageMedia(mode: NonNullable<HtmlReporterOptions['media']>, run: F
  * download from the app under test) is stored as `application/octet-stream`,
  * which the browser saves instead of rendering.
  */
-const INERT_TYPE = /^(?:image\/(?:png|jpeg|webp|gif)|video\/(?:mp4|webm|quicktime)|text\/plain|application\/json)$/u;
+const INERT_TYPE = /^(?:image\/(?:png|jpeg|webp|gif)|video\/(?:mp4|webm|quicktime)|text\/plain|application\/json|application\/x-ndjson)$/u;
 
 /**
  * Every artifact file the report names, read into a `data:` URL keyed by its

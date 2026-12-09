@@ -1086,6 +1086,7 @@ share one directory.
 ```text
 .e2e/results/todos-adds-a-todo-1a2b3c4d5e6f7a8b/trace.md
 .e2e/results/todos-adds-a-todo-1a2b3c4d5e6f7a8b/attempt-1/screen-at-failure.txt
+.e2e/results/todos-adds-a-todo-1a2b3c4d5e6f7a8b/attempt-1/logs/default.jsonl
 .e2e/results/todos-adds-a-todo-1a2b3c4d5e6f7a8b/attempt-1/screenshots/001-failure.png
 ```
 
@@ -1095,6 +1096,38 @@ share one directory.
 | Downloads | Files saved through `context.waitForDownload`, kind `download`, as the app served them. [Downloads](/reference/security#downloads) says when the runner masks secrets in them. |
 | Videos | When a [`video`](#video) mode records the attempt. Videos mask nothing. See [where redaction stops](/reference/security#where-redaction-stops). |
 | Agent transcripts | With [`--debug`](/reference/cli#debug-output), one per planned agent step. |
+| App logs | When the attempt kept any [`app.logs`](/reference/app#logs) or [`app.errors`](/reference/app#errors) entry, kind `log`. See [App log files](#app-log-files). |
+
+#### App log files
+
+At the end of each attempt, e2e writes what `app.logs` and `app.errors` kept
+as one JSON object per line, oldest first, with `kind` telling the two
+apart:
+
+```text
+{"kind":"log","at":"2026-01-01T10:00:00.000Z","level":"info","text":"ready","location":{"url":"https://shop.test/app.js","line":3,"column":7}}
+{"kind":"error","at":"2026-01-01T10:00:01.000Z","name":"TypeError","message":"x is undefined","stack":"TypeError: x is undefined\n    at f (app.js:1:1)"}
+```
+
+- The test's own entries go to `logs/default.jsonl`, and each context's to
+  `logs/<name>.jsonl`, named after the context the
+  [`launch` fixture](/reference/context#launch) opened. The report names a
+  context's file with the context as `actor`, and the trace page links each
+  one.
+- A file already at the path is kept, and e2e writes `<name>~copy2.jsonl`
+  beside it.
+- An attempt that kept no entry writes no file. A serial group's tests share
+  one directory, so each member's files start with an id of its own, and
+  each member's trace page links its own files, a member with no step
+  included.
+- e2e redacts every text field with the secrets the attempt knows when it
+  ends, including ones it learned after an entry arrived and ones of a
+  context that closed earlier. A text field is cut as in
+  [`app.logs`](/reference/app#logs).
+- The media type is `application/x-ndjson`, and its `redaction` is
+  `complete`, so an [`artifacts.store`](#artifacts) and the
+  [`ctrf`](/reference/reporters#ctrf) reporter receive it like any other
+  file, a passing attempt's included.
 
 ### Recording
 

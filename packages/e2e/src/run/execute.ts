@@ -25,6 +25,7 @@ import { captureFailureEvidence } from './failure-evidence.ts';
 import { createFixtures, testScreenshots } from './fixtures.ts';
 import { routeDownloads } from '@e2e-dev/core/lib/run/downloads';
 import { createLaunch } from './test-launch.ts';
+import { writeAppLogFile } from '@e2e-dev/core/lib/run/log-stream';
 import { WrittenScreenshots } from '@e2e-dev/core/lib/run/screenshots';
 import { publishAttempt } from '../expect/attempt.ts';
 import { PollScope, runInPollScope } from '@e2e-dev/core/lib/expect/poll-scope';
@@ -164,7 +165,8 @@ type AttemptPhase = 'launch' | 'beforeEach' | 'body' | 'afterEach';
 export type AttemptContext =
   | { readonly kind: 'ordinary' }
   | { readonly kind: 'setup'; readonly staging: SessionStaging }
-  | { readonly kind: 'serial'; readonly shared: SharedSerialSession };
+  /** `memberId` is the member's id in the report, which its artifact ids are minted from. */
+  | { readonly kind: 'serial'; readonly shared: SharedSerialSession; readonly memberId: string };
 
 /**
  * The status of a failed attempt. An interrupt outranks everything except a
@@ -685,7 +687,8 @@ export class TargetExecutor implements SerialHost {
           resultSegment({ id: resultId(pair.test.id, this.target.name, pair.agent, pair.repeat), file: pair.test.file, titlePath: pair.test.titlePath }),
           attemptIndex,
         ),
-      attemptId,
+      // A serial member's artifacts land on the group attempt, so their ids name the member they are the part of.
+      attemptId: context.kind === 'serial' ? context.memberId : attemptId,
       currentStepId: () => steps.currentStepId,
       ...(this.config.artifactStore === undefined ? {} : { store: this.config.artifactStore }),
       ledger: () => (openSession === null ? undefined : sessionLedger(openSession, this.config.allSecrets)),
@@ -694,8 +697,10 @@ export class TargetExecutor implements SerialHost {
       identity: { runId: this.runId, testId: pair.test.id, attemptId: shared?.attemptId ?? attemptId },
     });
 
+    // Serial members share one artifact directory, so the files each names after a context start with its own id.
+    const filePrefix = shared === undefined ? '' : `${attemptId}-`;
     /** The contexts the test makes beside its own with `launch()`. */
-    using guests = new AttemptGuestSessions(steps, artifacts, { keep: video?.keep, videoPrefix: shared === undefined ? '' : `${attemptId}-`, cleanupTimeout: this.config.cleanupTimeout });
+    using guests = new AttemptGuestSessions(steps, artifacts, { keep: video?.keep, filePrefix, cleanupTimeout: this.config.cleanupTimeout });
     this.activeGuests = guests;
 
     const record: AttemptRecord = {
@@ -1190,6 +1195,13 @@ export class TargetExecutor implements SerialHost {
       openSession?.downloads.route(undefined);
       openSession?.screens.route(undefined);
       steps.appLogs.close();
+      // Written with the ledger as the attempt ends, before the contexts stop sharing their secrets with it.
+      try {
+        const file = await writeAppLogFile(artifacts.dir, `${filePrefix}default`, steps.appLogs.lines(), redact);
+        if (file !== undefined) artifacts.sink.register('log', file);
+      } catch (cause) {
+        cleanupFailure(cause);
+      }
     }
 
     // Size and digest land asynchronously; the record is read right after.
