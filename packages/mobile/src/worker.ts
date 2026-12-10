@@ -15,6 +15,7 @@ import { deviceHolder } from './errors.ts';
 import { sessionHandle, type MobileHandle } from './handle.ts';
 import type { ClientFactory, MobileOptions, MobilePlatform } from './options.ts';
 import { isLocal, type DevicePool } from './pool.ts';
+import type { StateCommandRunner } from './state/index.ts';
 import { AgentDeviceSurface, type SurfaceSettings } from './surface.ts';
 
 /** What every worker of one `mobile()` engine shares: its options, client factory, pool, and the surfaces with a handle open. */
@@ -27,6 +28,8 @@ export interface MobileRuntime<Platform extends MobilePlatform = MobilePlatform>
   readonly open: Set<AgentDeviceSurface>;
   /** Starts this machine's agent-device daemon unless one is running: an agent-device client only attaches to a daemon. */
   readonly ensureDaemon: (signal: AbortSignal) => Promise<void>;
+  /** Host tools for local session storage, overridden by the unit test harness. */
+  readonly stateRunner?: StateCommandRunner | undefined;
 }
 
 /** How long giving back what a start or an open took may take once it failed or its worker went. */
@@ -63,7 +66,7 @@ async function startOnFreeDevice(
   for (;;) {
     const binding = await runtime.pool.acquire(start.session, skip, signal, notice, { primary: start.primary, ...(reserve === undefined ? {} : { reserve }) });
     if (binding === undefined) return undefined;
-    const surface = new AgentDeviceSurface(runtime.options, runtime.createClient, runtime.pool, runtime.settings);
+    const surface = new AgentDeviceSurface(runtime.options, runtime.createClient, runtime.pool, runtime.settings, runtime.stateRunner);
     try {
       const { session, runId, targetName, receiptDir } = start;
       await surface.start({ app: start.app, projectRoot: start.projectRoot, worker: { binding, session, runId, targetName, receiptDir }, signal });
@@ -91,7 +94,7 @@ export async function startWorker(runtime: MobileRuntime, options: EngineStartOp
   // A worker without `prepare`'s data drives a local device when the pool does; a provider's lease brings its own daemon.
   if (worker === undefined ? runtime.pool.drivesLocalDevices : isLocal(worker.binding)) await runtime.ensureDaemon(signal);
   if (worker === undefined) return startUnprepared(runtime, app, projectRoot, signal, notice);
-  const primary = new AgentDeviceSurface(runtime.options, runtime.createClient, runtime.pool, runtime.settings);
+  const primary = new AgentDeviceSurface(runtime.options, runtime.createClient, runtime.pool, runtime.settings, runtime.stateRunner);
   try {
     await primary.start({ app, projectRoot, worker, signal });
   } catch (cause) {
