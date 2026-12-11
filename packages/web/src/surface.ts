@@ -952,7 +952,8 @@ export class PlaywrightSurface implements EngineSessionHandle<WebExtension> {
           else await pressCharacterOn(target, page, character, currentOperation, tab.checkpoint(currentOperation.signal, action.kind));
         } catch (cause) {
           // The input went out and its own tab closed: closing was what it did.
-          if (dispatchedInput(cause) && tab.closed()) return;
+          const sent = dispatchedInput(cause) || (cause instanceof EngineError && cause.code === 'ACTION_MAY_HAVE_COMMITTED');
+          if (sent && tab.closed()) return;
           throw cause;
         }
       }),

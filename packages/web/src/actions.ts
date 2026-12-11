@@ -47,7 +47,11 @@ const DETACHED_PATTERN = /element (is |was )?(detached|not attached)/i;
  * goes later, still in its old state, may have been replaced for any reason,
  * so it fails rather than passing on a click the app rejected. Whatever took
  * its place is not read: the next observation or assertion shows it, as it
- * does after a tap.
+ * does after a tap. A page that closes once the click went out, as a popup
+ * whose Done checkbox closes it does, fails the first read as an input that
+ * may have committed, which the surface takes as done when the tab closed as
+ * a tab does. A page that closes after a read found the control unchanged
+ * fails the action, since the app had rejected the click by then.
  * The reads and the click share one element, so the state before and after
  * the click is one control's.
  */
@@ -61,6 +65,7 @@ async function setChecked(target: ActionTarget, checked: boolean, operation: Con
   try {
     if ((await element.isChecked()) === checked) return;
     const radio = checked ? undefined : await radioKind(element);
+    const page = await targetPage({ kind: 'element', element });
     if (radio === 'native') {
       throw new EngineError('NOT_ACTIONABLE', 'uncheck cannot clear a radio button; select another radio in its group', {
         retryable: false,
@@ -83,6 +88,10 @@ async function setChecked(target: ActionTarget, checked: boolean, operation: Con
         try {
           return (await element.isChecked()) === checked;
         } catch (cause) {
+          if (page.isClosed()) {
+            if (!first) throw unchanged(' before its page closed');
+            throw new EngineError('ACTION_MAY_HAVE_COMMITTED', `${verb} clicked the control, and its page closed before its state was read`, { retryable: false, cause });
+          }
           if (!DETACHED_PATTERN.test(message(cause)) && !isNavigationRace(cause)) throw cause;
           if (first) return true;
           throw unchanged(' before the control was replaced');

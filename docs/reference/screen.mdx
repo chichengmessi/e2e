@@ -1212,6 +1212,10 @@ On the web engine, a checkbox or radio hidden under its own label (as in
 Element Plus) is clicked through that label. Anything else on top of the
 point the click lands on still fails `ACTION_FAILED`.
 
+On the web engine, a `check()` or `uncheck()` whose change closes its own
+popup tab succeeds. One whose box a poll already found unchanged fails with
+`ACTION_FAILED` when the tab closes after that.
+
 #### `uncheck`
 
 ```ts
