@@ -16,6 +16,7 @@ import { sessionHandle, type MobileHandle } from './handle.ts';
 import type { ClientFactory, MobileOptions, MobilePlatform } from './options.ts';
 import { isLocal, type DevicePool } from './pool.ts';
 import type { StateCommandRunner } from './state/index.ts';
+import { pruneDirtySlotLedger, receiptDirectory } from './state/lifecycle.ts';
 import { AgentDeviceSurface, type SurfaceSettings } from './surface.ts';
 
 /** What every worker of one `mobile()` engine shares: its options, client factory, pool, and the surfaces with a handle open. */
@@ -111,7 +112,7 @@ export async function startWorker(runtime: MobileRuntime, options: EngineStartOp
  */
 async function startUnprepared(runtime: MobileRuntime, app: MobileAppDeclaration, projectRoot: string, signal: AbortSignal, notice: (line: string) => void): Promise<MobileWorkerScope> {
   const runId = randomUUID();
-  const own = { session: runtime.pool.sessionFor(runId, 0, 'unprepared'), runId, targetName: 'unprepared' };
+  const own = { session: runtime.pool.sessionFor(runId, 0, 'unprepared'), runId, targetName: 'unprepared', receiptDir: receiptDirectory() };
   const primary = await startOnFreeDevice(runtime, { ...own, app, projectRoot, primary: true }, new Set(), signal, notice);
   if (primary === undefined) {
     throw new EngineError(
@@ -120,7 +121,7 @@ async function startUnprepared(runtime: MobileRuntime, app: MobileAppDeclaration
       { retryable: false },
     );
   }
-  return new MobileWorkerScope(runtime, primary, { ...own, binding: {} }, app, projectRoot, notice);
+  return new MobileWorkerScope(runtime, primary, { ...own, binding: {} }, app, projectRoot, notice, () => pruneDirtySlotLedger(own.receiptDir));
 }
 
 export class MobileWorkerScope implements EngineWorker<MobileExtension> {
@@ -145,6 +146,7 @@ export class MobileWorkerScope implements EngineWorker<MobileExtension> {
     private readonly app: MobileAppDeclaration,
     private readonly projectRoot: string,
     private readonly notice: (line: string) => void,
+    private readonly releaseReceipts?: () => void,
   ) {}
 
   async open(options: EngineOpenOptions): Promise<MobileHandle> {
@@ -286,6 +288,7 @@ export class MobileWorkerScope implements EngineWorker<MobileExtension> {
       this.primary.dispose(options),
       ...extra.map((surface) => surface.dispose({ signal: options.signal, ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }) })),
     ]);
+    this.releaseReceipts?.();
     const failed = results.find((result) => result.status === 'rejected');
     if (failed) throw failed.reason;
   }
