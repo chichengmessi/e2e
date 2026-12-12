@@ -284,8 +284,8 @@ test('two users', { sessions: ['reviewer'] }, async ({ context }) => {
   [`sessions`](/reference/test#sessions) or `session` option, so the setup
   test runs first. Without `session` or `storage`, browser and Electron
   contexts start signed out; mobile takes another free device from the pool
-  with whatever app data that device holds (mobile and Electron save no
-  sessions).
+  with whatever app data that device holds. A mobile provider with `storage`
+  can restore a session for the test, but a leased device can't open a second context.
 - From `e2e` 0.27.0, `storage` restores a [storage Blob](/reference/core#storage)
   from the same engine and app. Passing both `storage` and `session` throws
   `INVALID_ARGUMENT`. Use `signal` to cancel opening and subsequent operations.
@@ -533,7 +533,7 @@ await agent.act('Pay with the saved card');
 | `forward` on a screen | yes | - | - | - |
 | `logs`, `errors` on a screen | yes | yes | - | - |
 | [`keyboard.dismiss`, `keyboard.isShown`](/reference/mobile#screen) on a screen | - | - | - | yes |
-| `context.storage.get`, `context.storage.set` | yes | - | - | - |
+| `context.storage.get`, `context.storage.set` | yes | - | - | with provider storage |
 | `context.create` | yes | yes | - | yes |
 | `context.create({ session })` | yes | - | - | - |
 
@@ -541,8 +541,8 @@ A dash usually means a type error with the engine's `test` or
 [`createTest`](/reference/test#createtest). A few calls compile and fail at runtime.
 
 - `screen.navigate()` throws `UNSUPPORTED_CAPABILITY` on Electron and desktop. On desktop, `screen.back()` does too.
-- `context.storage.get()` and `context.storage.set()` throw `UNSUPPORTED_CAPABILITY` on Electron, desktop, and mobile.
-- `context.create({ session })` fails on Electron and mobile, where setup tests cannot save sessions.
+- `context.storage.get()` and `context.storage.set()` throw `UNSUPPORTED_CAPABILITY` on Electron, desktop, and mobile without provider storage.
+- `context.create({ session })` fails on Electron, which can't save sessions, and mobile, where a provider lease can't open a second context.
 - `context.create()` fails on a web target without a fresh browser context.
 - `close()` fails on the test's own context.
 - `logs` and `errors` on a screen throw `UNSUPPORTED_CAPABILITY` on desktop.
