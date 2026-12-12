@@ -19,6 +19,7 @@ import { mobileDoctor } from './doctor.ts';
 import { prepareLeased } from './leased.ts';
 import type { ClientFactory, MobileOptions, MobilePlatform } from './options.ts';
 import { ambientDaemonIsLocal, DevicePool } from './pool.ts';
+import { pruneDirtySlotLedger, receiptDirectory } from './state/lifecycle.ts';
 import { surfaceSettings } from './surface.ts';
 import { startWorker, type MobileRuntime } from './worker.ts';
 
@@ -84,10 +85,20 @@ export function buildEngine<Platform extends MobilePlatform>(runtime: MobileRunt
       };
       const { provider } = runtime.pool;
       // A provider's lease brings its own daemon.
-      if (provider !== undefined) return prepareLeased(runtime, provider, info);
-      // A target with no runnable unit gets no workers, and needs no daemon.
-      if (options.maxWorkers > 0) await runtime.ensureDaemon(options.signal);
-      return runtime.pool.prepareLocal(info);
+      if (provider === undefined && options.maxWorkers > 0) await runtime.ensureDaemon(options.signal);
+      const prepared = provider === undefined ? await runtime.pool.prepareLocal(info) : await prepareLeased(runtime, provider, info);
+      if (!prepared.workers?.length) return prepared;
+      const receiptDir = receiptDirectory();
+      return {
+        workers: prepared.workers.map((worker) => ({ ...worker, receiptDir })),
+        dispose: async (call) => {
+          try {
+            await prepared.dispose?.(call);
+          } finally {
+            pruneDirtySlotLedger(receiptDir);
+          }
+        },
+      };
     },
     start: (options) => startWorker(runtime, options),
   });

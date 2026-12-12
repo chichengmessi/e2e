@@ -32,8 +32,8 @@ describe('prepare', () => {
     const lines: string[] = [];
     const { workers } = await h.prepare({ maxWorkers: 2, onEvent: (event) => lines.push(event.message) });
     expect(workers).toEqual([
-      { binding: { deviceId: 'U-17', session: `e2e-${OWNER}-run_1-${IOS_TARGET}-0` }, session: `e2e-${OWNER}-run_1-${IOS_TARGET}-0`, runId: 'run-1', targetName: 'ios', reservedDevices: ['U-17', 'U-17P'] },
-      { binding: { deviceId: 'U-17P', session: `e2e-${OWNER}-run_1-${IOS_TARGET}-1` }, session: `e2e-${OWNER}-run_1-${IOS_TARGET}-1`, runId: 'run-1', targetName: 'ios', reservedDevices: ['U-17', 'U-17P'] },
+      { binding: { deviceId: 'U-17', session: `e2e-${OWNER}-run_1-${IOS_TARGET}-0` }, session: `e2e-${OWNER}-run_1-${IOS_TARGET}-0`, runId: 'run-1', targetName: 'ios', reservedDevices: ['U-17', 'U-17P'], receiptDir: expect.any(String) },
+      { binding: { deviceId: 'U-17P', session: `e2e-${OWNER}-run_1-${IOS_TARGET}-1` }, session: `e2e-${OWNER}-run_1-${IOS_TARGET}-1`, runId: 'run-1', targetName: 'ios', reservedDevices: ['U-17', 'U-17P'], receiptDir: workers![0]!.receiptDir },
     ]);
     // The inventory is read under a session of its own, to bind the pool and to match each name to its id.
     expect(h.sessions).toEqual(['e2e-inventory', 'e2e-inventory', `e2e-${OWNER}-run_1-${IOS_TARGET}-0`, 'e2e-inventory', `e2e-${OWNER}-run_1-${IOS_TARGET}-1`]);

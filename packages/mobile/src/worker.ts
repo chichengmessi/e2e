@@ -39,6 +39,7 @@ interface FreeDeviceStart {
   readonly session: string;
   readonly runId: string;
   readonly targetName: string;
+  readonly receiptDir?: string | undefined;
   /** Whether this is the worker's own device, which follows `E2E_DEVICE`; see `DevicePool.acquire`. */
   readonly primary: boolean;
 }
@@ -64,7 +65,8 @@ async function startOnFreeDevice(
     if (binding === undefined) return undefined;
     const surface = new AgentDeviceSurface(runtime.options, runtime.createClient, runtime.pool, runtime.settings);
     try {
-      await surface.start({ app: start.app, projectRoot: start.projectRoot, worker: { binding, session: start.session, runId: start.runId, targetName: start.targetName }, signal });
+      const { session, runId, targetName, receiptDir } = start;
+      await surface.start({ app: start.app, projectRoot: start.projectRoot, worker: { binding, session, runId, targetName, receiptDir }, signal });
       return surface;
     } catch (cause) {
       await surface.dispose({ signal: AbortSignal.timeout(CLEANUP_MS), timeoutMs: CLEANUP_MS }).catch(() => undefined);
@@ -199,6 +201,7 @@ export class MobileWorkerScope implements EngineWorker<MobileExtension> {
       session: this.runtime.pool.contextSessionFor(this.own.session),
       runId: this.own.runId,
       targetName: this.own.targetName,
+      receiptDir: this.own.receiptDir,
       primary: false,
     };
     const claimed: string[] = [];

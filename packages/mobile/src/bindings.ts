@@ -71,6 +71,8 @@ export interface MobileWorkerData {
   readonly targetName: string;
   /** Local device ids bound to this run's slots, so sibling contexts never take a recycling slot's device. */
   readonly reservedDevices?: readonly string[] | undefined;
+  /** Shared by replacement workers even if their temporary directories differ. */
+  readonly receiptDir?: string | undefined;
 }
 
 /** What a target's `prepare` binds devices with, in the vocabulary a provider's request speaks. */

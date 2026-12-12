@@ -268,7 +268,8 @@ and set `cache` on `launch`. Replace `act`'s `cacheKey` with a context `name`.
 #### `storage`
 
 The context's persisted storage as one `Blob`: cookies and local storage on
-a browser.
+a browser, or app data on [supported mobile devices](/mobile#what-differs-from-the-web).
+Mobile storage is available from `@e2e-dev/mobile` 0.14.0.
 
 | Method | Returns |
 | --- | --- |
@@ -288,8 +289,8 @@ and with `SESSION_EXPIRED` once the storage it holds has expired. A copy
 these, so configure the secrets on the restoring context. A blob that holds
 no storage the engine wrote is refused with `SESSION_INVALID`. On `web()`,
 that error leaves open tabs and their storage intact. Available from
-`@e2e-dev/web` 0.18.0. An engine with no storage to read, such as `mobile()`,
-throws `UNSUPPORTED_CAPABILITY` from `get` and `set`.
+`@e2e-dev/web` 0.18.0. An engine with no storage to read, including a mobile
+provider without `storage`, throws `UNSUPPORTED_CAPABILITY` from `get` and `set`.
 
 ```ts
 const storage = await context.storage.get();
