@@ -581,6 +581,7 @@ export class AgentDeviceSurface<Platform extends MobilePlatform = MobilePlatform
   /** Attempt-scoped session state capture, restore, dirty tracking, and scrubbing. */
   private readonly stateLifecycle = new MobileStateLifecycle(
     (pending) => this.track(pending),
+    (signal) => this.settleInflight(signal),
     () => {
       this.launching = false;
       this.screenReplaced();
@@ -801,7 +802,7 @@ export class AgentDeviceSurface<Platform extends MobilePlatform = MobilePlatform
           }),
       { slot },
     );
-    await this.stateLifecycle.reconcileOnStart(signal);
+    await this.stateLifecycle.drainAndScrub({ signal });
     this.bound = { session, deviceId: booted.id, deviceName: booted.device };
     if (typeof booted.id === 'string' && booted.id !== '') this.driving.devices.push(booted.id);
     this.installedApp = binding.installedApp;
@@ -830,7 +831,7 @@ export class AgentDeviceSurface<Platform extends MobilePlatform = MobilePlatform
     } else if (recording?.kind === 'lease') {
       await this.stopLeaseRecording(recording, options.signal);
     }
-    await this.stateLifecycle.scrubOnRetry(options.signal, (signal) => this.settleInflight(signal));
+    await this.stateLifecycle.drainAndScrub(options);
     this.handle = {
       attemptId: options.attemptId ?? randomUUID(),
       traced: options.traced === true,
@@ -873,7 +874,7 @@ export class AgentDeviceSurface<Platform extends MobilePlatform = MobilePlatform
     } catch (cause) {
       localeError = cause;
     }
-    await this.stateLifecycle.drainAndScrub(options, (s) => this.settleInflight(s));
+    await this.stateLifecycle.drainAndScrub(options);
     if (localeError !== undefined) throw localeError;
   }
 
@@ -1095,7 +1096,7 @@ export class AgentDeviceSurface<Platform extends MobilePlatform = MobilePlatform
     // or race an in-flight restore/clear.
     if (this.bound !== undefined && this.stateLifecycle.needsCleanup) {
       try {
-        await this.stateLifecycle.drainAndScrub({ signal, timeoutMs }, (s) => this.settleInflight(s));
+        await this.stateLifecycle.drainAndScrub({ signal, timeoutMs });
       } catch (cause) {
         scrubError = cause;
       }
