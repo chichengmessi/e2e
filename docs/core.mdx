@@ -231,8 +231,8 @@ like a document-based app, needs `headed: true` or
 ## Keep a signed-in state
 
 `context.storage.get()` reads a browser context's cookies and local storage
-or a mobile app's persisted data as one `Blob`. Pass it to `context.create({ storage })`
-or to `launch(engine, { app, storage })` in a later run to start signed in.
+or a mobile app's persisted data as one `Blob`. Pass it to
+`launch(engine, { app, storage })` in a later run to start signed in.
 `storage.set(blob)` replaces the storage of an open context. `storage.clear()`
 clears browser storage or resets the mobile app. On iOS, the reset leaves
 keychain items in place, so the app may stay signed in. An engine with no storage to read throws
@@ -246,6 +246,7 @@ await using next = await context.create({ storage });
 ```
 
 On mobile, install the app before restoring and call `app.open()` afterward.
+`context.create({ storage })` needs another free device in the local pool.
 Use a dedicated iOS simulator: the snapshot includes its entire keychain.
 On Android, reading storage stops the app, and Keystore keys stay on the
 device. See [mobile storage support](/mobile#what-differs-from-the-web).
