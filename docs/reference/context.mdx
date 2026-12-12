@@ -283,10 +283,10 @@ test('two users', { sessions: ['reviewer'] }, async ({ context }) => {
   names already used in this test.
 - `session` is a session a setup test saved. The test must list it in its
   [`sessions`](/reference/test#sessions) or `session` option, so the setup
-  test runs first. Without `session` or `storage`, browser and Electron
-  contexts start signed out; mobile takes another free device from the pool
-  with whatever app data that device holds. A mobile provider with `storage`
-  can restore a session for the test, but a leased device can't open a second context.
+  test runs first. On [supported mobile devices](/reference/mobile#session-storage),
+  `session` restores app data on another free device in the local pool.
+  Without `session` or `storage`, mobile keeps that device's existing app data
+  and browser contexts start signed out. Electron always starts signed out.
 - From `e2e` 0.27.0, `storage` restores a [storage Blob](/reference/core#storage)
   from the same engine and app. Passing both `storage` and `session` throws
   `INVALID_ARGUMENT`. Use `signal` to cancel opening and subsequent operations.
