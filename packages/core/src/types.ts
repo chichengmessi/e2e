@@ -668,7 +668,7 @@ export interface TestContextOptions extends ContextOptions {
   /**
    * What the context is called: its steps in the report, its video, and its
    * agent's recordings carry it. 1 through 64 ASCII letters, numbers, "_", "-", or ".", unique among the test's open contexts by more than case.
-   * Never `default`, `video`, or `launch-<n>`, in any letter case.
+   * The names `default` and `video` are reserved, ignoring case.
    */
   name: string;
   /**
@@ -1114,12 +1114,6 @@ export type LaunchArgumentValue = string | number | boolean | readonly string[];
  * value, read from the environment, is the entry left out.
  */
 export type LaunchArguments = readonly string[] | Readonly<Record<string, LaunchArgumentValue | undefined>>;
-
-/** The object form of launch arguments after the shape check: argument name to value, the `undefined` entries gone. */
-export type LaunchArgumentValues = Readonly<Record<string, LaunchArgumentValue>>;
-
-/** Launch arguments after the shape check: a list of strings, or the object form. */
-export type ResolvedLaunchArguments = readonly string[] | LaunchArgumentValues;
 
 /** The app an engine drives. Each engine validates the fields it supports. */
 export interface AppConfig {

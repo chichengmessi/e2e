@@ -6,7 +6,7 @@
  */
 
 import type { EngineStorageData, EngineWorker } from '../engine/index.ts';
-import type { TargetSession, EngineCall, SessionVideoSegment } from '../engine/surface.ts';
+import { diagnosticCall, type TargetSession, type EngineCall, type SessionVideoSegment } from '../engine/surface.ts';
 import type { ResolvedConfig, ResolvedTarget } from '../config/resolve.ts';
 import { classifyError, ConfigurationError, InfrastructureError, serializeError, translateEngineError, type SerializedError } from '../internal/errors.ts';
 import { DebugTrace } from '../internal/debug.ts';
@@ -19,7 +19,7 @@ import type { AttemptRecord, RunError } from './records.ts';
 import { adoptSecrets, registerDerivedSecrets, releaseSessionLedger, resolveSecretValue, sessionLedger, type SavedSecrets } from './secrecy.ts';
 import { targetIdentity, type SessionIdentity, type SessionStore } from './sessions.ts';
 import { EngineError } from '../engine/contract.ts';
-import { hostedVideoUrl } from '../engine/recording.ts';
+import { hostedVideoUrl } from '../internal/urls.ts';
 import { sessionRecordings } from './recordings.ts';
 
 /** What a worker's engine needs: the target, its config, and the worker's entry of what the engine prepared. */
@@ -319,7 +319,7 @@ export class WorkerEngine {
         // The values the saving session learned come back with its state, so
         // a stored value the app echoes is redacted here too.
         adoptSecrets(sessionLedger(session, this.config.allSecrets), saved.secrets);
-        await launch('restoring the session', (launchSignal) => restoreState(saved.state, launchOp(launchSignal)));
+        await launch('restoring the session', (launchSignal) => restoreState(saved.state, diagnosticCall(launchOp(launchSignal))));
       }
       // A video a target or a test set needs a handle that records one; a
       // run-wide mode skips a handle that does not with a notice, and a

@@ -17,11 +17,11 @@ import { existsSync, mkdtempSync, openAsBlob, readFileSync, renameSync, rmSync }
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { formatPinnedRef, type CaptureSnapshotResult } from 'agent-device';
+import type { LaunchArguments } from '@e2e-dev/core';
 import {
   EngineError,
   raceAbort,
   rejectUnknownKeys,
-  stopProviderRecording,
   type EngineCall,
   type EngineDisposeOptions,
   type EngineEvent,
@@ -29,14 +29,11 @@ import {
   type EngineScreenshotOptions,
   type EngineOpenOptions,
   type EngineSnapshot,
-  type LaunchArguments,
-  type ResolvedLaunchArguments,
   type LocatorAction,
   type LocatorExpression,
   type NodeRef,
   type ObservationPixels,
   type PointerAction,
-  type ProviderRecording,
   type ScrollEdge,
   type VideoSegment,
   type SemanticNode,
@@ -47,10 +44,11 @@ import {
   TestError,
 } from '@e2e-dev/core/engine';
 import type { MobileApp } from './app.ts';
-import { isAppNotRunning, isSnapshotPresentationFailure, isUnreadableCapture, ORIGIN_UNKNOWN_BOUNDS, ORIGIN_WARNING, refusedSwipePath, runCommand, staleOr } from './errors.ts';
+import { appNotInstalled, isAppNotRunning, isSnapshotPresentationFailure, isUnreadableCapture, ORIGIN_UNKNOWN_BOUNDS, ORIGIN_WARNING, refusedSwipePath, runCommand, staleOr } from './errors.ts';
 import { pointerInteraction, DEFAULT_LONG_PRESS_MS, MAX_TAP_COUNT } from './actions.ts';
 import { resolveExpression } from './locate.ts';
-import { launchArgumentList, launchArgumentsForOpen } from './launch-arguments.ts';
+import { stopProviderRecording, type ProviderRecording } from './provider-recording.ts';
+import { launchArgumentList, launchArgumentsForOpen, type ResolvedLaunchArguments } from './launch-arguments.ts';
 import {
   isWithin,
   keyboardElementsTop,
@@ -72,7 +70,8 @@ import { above, clipTo, dragToEdge, EDGE_DIRECTION, regionSignature } from './sc
 import { deviceKey, deviceLabel, deviceSelection, pinnedApp, type DeviceSelection, type MobileWorkerData, type SlotBinding } from './bindings.ts';
 import { assertAppId } from './links.ts';
 import { previousLocale, requireLocale } from './locale.ts';
-import { bootRequest, untilAborted, type DevicePool } from './pool.ts';
+import type { DevicePool } from './pool.ts';
+import { bootRequest, untilAborted } from './warm.ts';
 import { recordLease, travelledLease, type DeviceLease, type RecordingDeviceProvider } from './provider.ts';
 import {
   installedIdentity,
@@ -1095,7 +1094,9 @@ export class AgentDeviceSurface<Platform extends MobilePlatform = MobilePlatform
           ...(launchArgs === undefined ? {} : { launchArgs: [...launchArgs] }),
         }),
       signal,
-    );
+    ).catch((error: unknown) => {
+      throw appNotInstalled(error, app, this.where);
+    });
     this.launched(result.appBundleId ?? result.appName ?? app);
   }
 
@@ -1133,7 +1134,9 @@ export class AgentDeviceSurface<Platform extends MobilePlatform = MobilePlatform
       `permission ${permission} ${state}`,
       (client) => client.settings.update({ setting: 'permission', permission, state, ...this.selection(), ...(app === undefined ? {} : { app }) }),
       signal,
-    );
+    ).catch((error: unknown) => {
+      throw app === undefined ? error : appNotInstalled(error, app, this.where, `permission ${permission} ${state} for`);
+    });
   }
 
   /**
@@ -1169,7 +1172,9 @@ export class AgentDeviceSurface<Platform extends MobilePlatform = MobilePlatform
         return input === undefined ? open() : input.send(open);
       },
       signal,
-    );
+    ).catch((error: unknown) => {
+      throw target === undefined ? error : appNotInstalled(error, target, this.where);
+    });
     this.launched(result.appBundleId ?? (target === undefined ? undefined : (result.appName ?? target)));
   }
 
@@ -1628,9 +1633,9 @@ export class AgentDeviceSurface<Platform extends MobilePlatform = MobilePlatform
   }
 
   /** Waits for the transition without exceeding the action's remaining budget. */
-  private async waitOutTransition(operation: EngineCall, budget: InputBudget): Promise<void> {
+  private async waitOutTransition(operation: EngineCall, budget: InputBudget, interval = this.transitionMs): Promise<void> {
     await raceAbort(async () => {
-      const remaining = this.transitionMs - (Date.now() - this.lastActionAt);
+      const remaining = interval - (Date.now() - this.lastActionAt);
       if (remaining <= 0) return;
       const available = budget.remainingMs();
       if (available > 0) await this.timed('wait.transition', sleep(Math.min(remaining, available), operation.signal));
@@ -1752,7 +1757,13 @@ export class AgentDeviceSurface<Platform extends MobilePlatform = MobilePlatform
       if (action.kind !== 'swipe' && action.kind !== 'scrollTo') {
         throw notActionable(`the screen root takes swipe and scrollTo only, not ${action.kind}; act on a node`);
       }
-      if (deterministic) await this.waitOutTransition(operation, input);
+      if (deterministic) {
+        // The search just checked the viewport again. Keep the full budget for a new gesture or a tap.
+        const interval = action.kind === 'swipe' && action.continuation
+          ? Math.min(this.transitionMs, DEFAULT_TRANSITION_MS)
+          : this.transitionMs;
+        await this.waitOutTransition(operation, input, interval);
+      }
       const before = this.latestScreen;
       if (action.kind === 'scrollTo') {
         try {
@@ -1846,13 +1857,25 @@ export class AgentDeviceSurface<Platform extends MobilePlatform = MobilePlatform
         case 'swipe': {
           const rect = target.node.rect;
           if (rect === undefined) throw notActionable(`node ${target.id} has no bounds to swipe within`);
-          if (target.originUnknown) {
+          const refuseUnknownOrigin = (): never => {
             throw notActionable(
               `${label} failed: the ${ORIGIN_UNKNOWN_BOUNDS} Nothing was sent. Swipe the screen with screen.swipe({ direction }), or between screen points with screen.swipe({ from, to }) not taken from those bounds.`,
             );
-          }
+          };
+          if (target.originUnknown) refuseUnknownOrigin();
+          // The gesture runs inside the node's box cut off above the soft
+          // keyboard, as scrollTo does: agent-device cuts its swipe viewport
+          // at the keyboard's top edge on iOS, so a gesture built from the
+          // full rect ends under the keyboard and fails there. The fresh
+          // capture is the one scrollRegion reads the keyboard from, and a
+          // capture that lost the window origin is refused with this swipe's
+          // message, not scrollTo's.
+          const raw = await this.snapshotOrEmpty(operation, false, input);
+          const projected = this.project(raw);
+          if (projected.originUnknown) refuseUnknownOrigin();
+          const region = this.scrollRegion(target, raw, projected);
           const stabilization = gestureStabilization(operation);
-          const sent = await input.swipe(() => client.interactions.swipe({ ...swipeWithin(rect, action.direction, action.momentum), ...stabilization }));
+          const sent = await input.swipe(() => client.interactions.swipe({ ...swipeWithin(region, action.direction, action.momentum), ...stabilization }));
           this.noteGesture(operation);
           return sent;
         }
@@ -2192,7 +2215,9 @@ export class AgentDeviceSurface<Platform extends MobilePlatform = MobilePlatform
       'clear app state',
       (client) => client.settings.update({ ...this.selection(), setting: 'clear-app-state', state: 'clear', app }),
       operation.signal,
-    );
+    ).catch((error: unknown) => {
+      throw appNotInstalled(error, app, this.where, 'clear app state of');
+    });
     await this.openApp(app, { relaunch: true }, operation.signal);
   }
 

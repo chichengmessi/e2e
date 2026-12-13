@@ -61,7 +61,7 @@ function withPages(fake: Fake): void {
       };
       return success({ type: 'array', value: [{ type: 'string', value: JSON.stringify(meta) }] });
     }
-    return text(name === 'op' ? JSON.stringify({ display: context }) : 'true');
+    return text(name === 'op' ? JSON.stringify({ intersects: true, ratio: 1 }) : 'true');
   });
 }
 
@@ -210,7 +210,9 @@ describe('BidiSurface screens', () => {
     expect(snapshot.location).toBe(`http://app/${other}`);
     const [button] = await surface.locate(BUTTON, named(second.id));
     expect(button?.ref.id).toBe(`${other}-button`);
-    expect(await surface.readStyle(button!.ref, ['display'], named(second.id))).toEqual({ display: other });
+    const beforeMeasure = fake.sent.length;
+    await surface.measureViewportIntersection(button!.ref, named(second.id));
+    expect(targets(fake, 'script.callFunction', beforeMeasure)).toEqual([other]);
 
     const from = fake.sent.length;
     await surface.performAt({ x: 10, y: 10 }, { kind: 'tap' }, named(second.id));
@@ -245,13 +247,14 @@ describe('BidiSurface screens', () => {
     const [button] = await surface.locate(BUTTON, named(second.id));
     const from = fake.sent.length;
     await expect(surface.perform(button!.ref, { kind: 'tap' }, named(FIRST_SCREEN))).rejects.toMatchObject({ code: 'NODE_STALE', message: expect.stringMatching(/not in the tab the call names/) });
-    await expect(surface.readStyle(button!.ref, ['display'], named(FIRST_SCREEN))).rejects.toMatchObject({ code: 'NODE_STALE' });
     await expect(surface.measureViewportIntersection(button!.ref, named(FIRST_SCREEN))).rejects.toMatchObject({ code: 'NODE_STALE' });
     // With no screen named the call goes to the shown tab, the first: a node id read on the other reaches no background tab.
-    await expect(surface.readStyle(button!.ref, ['display'], operation())).rejects.toMatchObject({ code: 'NODE_STALE', message: expect.stringMatching(/the shown one/) });
+    await expect(surface.measureViewportIntersection(button!.ref, operation())).rejects.toMatchObject({ code: 'NODE_STALE', message: expect.stringMatching(/the shown one/) });
     expect(fake.sent.slice(from)).toEqual([]);
     await surface.focusScreen(second.id, operation());
-    expect(await surface.readStyle(button!.ref, ['display'], operation())).toEqual({ display: surface.openTabs()[1]!.context });
+    const beforeMeasure = fake.sent.length;
+    await surface.measureViewportIntersection(button!.ref, operation());
+    expect(targets(fake, 'script.callFunction', beforeMeasure)).toEqual([surface.openTabs()[1]!.context]);
   });
 
   it('fails a call that names a closed tab, and reads no other tab in its place', async () => {

@@ -24,7 +24,11 @@ test runner: there is no config file, no report, and no `expect`.
 | Give a coding agent a live session on your app | The [MCP server](/coding-agents#let-the-agent-use-the-app) |
 | Drive an app from your own program: a script, a scraper, a bot, test data setup | `@e2e-dev/core` |
 | Drive e2e's engines and agent inside Playwright Test, Vitest, or another test runner | `@e2e-dev/core`. See [Use in another test runner](#use-in-another-test-runner). |
-| Open a second browser or device inside a test | `@e2e-dev/core`. See [Launch inside a test](#launch-inside-a-test). |
+| Include a second user's steps and video in an `e2e` test report | [`context.create()`](/reference/context#create). The test closes the context automatically. |
+
+From `@e2e-dev/core` 0.27.0, `launch()` runs independently even inside an
+`e2e` test. Its steps and videos stay out of the test report. Close the
+context with `await using` or `await context.close()`.
 
 ## Install
 
@@ -461,61 +465,6 @@ context per worker or test file.
 | Cancellation and timeouts | Pass your runner's `AbortSignal` (such as Vitest's `signal`) to `create({ signal })`. In Playwright Test, omit `signal` so fixture teardown still has its own budget to capture failure screenshots. `launch({ timeout })` sets the per-operation default. |
 | Confirm cached steps | Give each test a stable context name. Follow `agent.act()` with a check like `locator.waitFor()` so `close()` saves the recording. |
 | Keep artifacts | Pass `artifactsDir` to `launch()` to keep screenshots and recordings after `close()`, or attach them during test teardown while the context is still open. |
-
-<a id="open-a-host-inside-a-test" />
-
-## Launch inside a test
-
-A test can launch a second context for another user or device. For a second
-user on the test's own web, bidi, or Electron target,
-[`context.create()`](/authentication#two-users-in-one-test) is shorter, and
-on web and bidi it restores a saved session by name. In this browser example, a [setup test](/authentication) saves the sender's login
-as `sender`. The recipient signs in on a separate launch pointed at the same
-app. Use test accounts and a conversation reserved for the test.
-
-```ts title="tests/chat.e2e.ts"
-import { randomUUID } from 'node:crypto';
-import { test } from '@e2e-dev/web';
-import { expect } from 'e2e';
-import { launch, secrets } from '@e2e-dev/core';
-import { web } from '@e2e-dev/web/engine';
-
-test('delivers a message to the recipient', { session: 'sender' }, async ({ app, screen }) => {
-  const message = `Hello ${randomUUID()}`;
-  await using recipient = await launch(web(), {
-    app: { url: app.baseUrl },
-    secrets: { RECIPIENT_PASSWORD: process.env.RECIPIENT_PASSWORD ?? '' },
-  });
-  await recipient.app.open('/login');
-  await recipient.screen.getByLabel('Email').fill('recipient@example.test');
-  await recipient.screen.getByLabel('Password').fill(secrets.get('RECIPIENT_PASSWORD'));
-  await recipient.screen.getByRole('button', 'Sign in').tap();
-  await recipient.screen.getByRole('heading', 'Chat').waitFor();
-  await app.open('/chat');
-
-  await screen.getByLabel('Message').fill(message);
-  await screen.getByRole('button', 'Send').tap();
-
-  await expect(recipient.screen.getByText(message, { exact: true })).toBeVisible();
-});
-```
-
-To start the recipient signed in, pass storage that `context.storage.get()`
-read to [`launch({ storage })`](/reference/core#launch) for the same app and
-engine. Named runner sessions from `session.save()` are restored through the
-runner's `session` option.
-
-The test's report covers the launched context:
-
-| In the report | Behavior |
-| --- | --- |
-| Steps | Each step of the context, under `launch-1`, `launch-2`, in the order the test called `launch()`. A context `create()` made gets its `name`, or `context-1`, `context-2` without one, skipping any the test already named a context. Two contexts open at once in a test can't share a name. |
-| Model usage | Counted with the test's. |
-| Screenshots | Attached to the test's attempt and the step that captured them, beside the test's own screenshots (also when `artifactsDir` is set). |
-| Video | Kept beside the test's when the test records one, as `video/launch-1.webm`. The context must be opened inside the test, and `app.startRecording()` on it fails while it records. |
-| Secrets | The context redacts the config's secrets, and the report redacts the launch's until the test ends. |
-| A context the test opened | Disposed of when the test ends, if still open. One a worker fixture or a `beforeAll` hook opened is left open, and records no video. |
-| A call left running | A step, `launch`, or `create` still running when the test ends fails it with `STEP_NOT_AWAITED`: a step's context is disposed of, and an opening is cancelled. A call that failed and whose error the test caught does not fail the test. |
 
 ## Next
 

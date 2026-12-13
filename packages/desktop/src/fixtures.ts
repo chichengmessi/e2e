@@ -1,6 +1,6 @@
 /** What a `desktop()` target adds to a test, as types only. */
 
-import type { WindowScreen } from '@e2e-dev/core';
+import type { App, WindowScreen } from '@e2e-dev/core';
 import type { EngineExtension, TestWindowContext } from '@e2e-dev/core/engine';
 import type { Desktop, DesktopMembers, DesktopMetadata } from './desktop.ts';
 import type { DesktopPlatform } from './options.ts';
@@ -17,7 +17,9 @@ export type DesktopExtension = EngineExtension<
     readonly desktop: Desktop;
   },
   {},
-  true
+  true,
+  App,
+  false
 >;
 
 /**

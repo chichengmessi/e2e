@@ -90,10 +90,8 @@ test('refuses what create() cannot make', { sessions: ['reviewer'] }, async ({ a
     path: await refusal(context.create({ name: '../up' })),
     own: await refusal(context.create({ name: 'default' })),
     ownCase: await refusal(context.create({ name: 'Default' })),
-    launch: await refusal(context.create({ name: 'launch-1' })),
     twice: await refusal(context.create({ name: 'open' })),
     otherCase: await refusal(context.create({ name: 'OPEN' })),
-    launchCase: await refusal(context.create({ name: 'Launch-2' })),
     video: await refusal(context.create({ name: 'Video' })),
     part: await refusal(context.create({ name: 'guest-part2' })),
     extra: await refusal(context.create({ name: 'other', sesion: 'reviewer' })),
@@ -302,11 +300,9 @@ describe('context.create() inside a test', { timeout: 120_000 }, () => {
     for (const key of ['unnamed', 'blank', 'path']) expect(refused[key], key).toMatch(/^INVALID_ARGUMENT: context\.create\(\) needs a name/);
     expect(refused['own']).toMatch(/^INVALID_ARGUMENT: .*"default": that is the test's own/);
     expect(refused['ownCase']).toMatch(/^INVALID_ARGUMENT: .*"Default": that is the test's own/);
-    expect(refused['launch']).toMatch(/^INVALID_ARGUMENT: .*"launch-1"/);
     expect(refused['twice']).toMatch(/^INVALID_ARGUMENT: .*already made a context named "open"/);
     // Two names that differ only in case would share a video file and a screenshot name.
     expect(refused['otherCase']).toMatch(/^INVALID_ARGUMENT: .*already made a context named "OPEN".*case does not tell two names apart/);
-    expect(refused['launchCase']).toMatch(/^INVALID_ARGUMENT: .*"Launch-2": a session opened with launch\(\) is called that/);
     expect(refused['video']).toMatch(/^INVALID_ARGUMENT: .*"Video": the test's own video is called that/);
     // A later part of a video is `<key>~part<n>`, which no name can be.
     expect(refused['part']).toBe('made');
@@ -628,8 +624,6 @@ describe('a create() made again after it failed to open', { timeout: 60_000 }, (
 });
 
 const NEVER_AWAITED = `import { test } from 'e2e';
-import { launch } from '@e2e-dev/core';
-import { createFakeEngine, FAKE_APP } from '../../../helpers/fake-engine.ts';
 
 // Long enough for the opening to have failed while the body still runs.
 const later = () => new Promise((resolve) => setTimeout(resolve, 300));
@@ -637,19 +631,6 @@ const later = () => new Promise((resolve) => setTimeout(resolve, 300));
 test('never awaits a context that fails to open', async ({ app, context }) => {
   await app.open();
   context.create({ name: 'late' });
-  await later();
-});
-
-test('never awaits a host that fails to launch', async ({ app }) => {
-  await app.open();
-  launch(createFakeEngine({ onStart: () => { throw new Error('the second browser did not start'); } }).engine, { app: FAKE_APP });
-  await later();
-});
-
-test('never awaits a sibling that fails to open', async ({ app }) => {
-  await app.open();
-  const launched = await launch(createFakeEngine({ onOpen: (_options, index) => { if (index === 1) throw new Error('the second session did not start'); } }).engine, { app: FAKE_APP });
-  launched.create();
   await later();
 });
 `;
@@ -670,8 +651,6 @@ describe('an opening the test never awaited, which rejects while the test runs',
         return [attempt.status, attempt.error?.message];
       };
       expect(failed('never awaits a context that fails to open')).toEqual(['failed', expect.stringContaining('the context did not start')]);
-      expect(failed('never awaits a host that fails to launch')).toEqual(['failed', expect.stringContaining('the second browser did not start')]);
-      expect(failed('never awaits a sibling that fails to open')).toEqual(['failed', expect.stringContaining('the second session did not start')]);
     } finally {
       project.cleanup();
     }

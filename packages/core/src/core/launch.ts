@@ -12,7 +12,7 @@ import { storedRecordingsFor, type StoredRecordings } from '../cache/rekeyed.ts'
 import { checkPlainTools } from '../config/agent.ts';
 import { envName } from '../config/secrets.ts';
 import { resolveConfig, type ResolvedConfig, type ResolvedTarget } from '../config/resolve.ts';
-import { isEngineHandle } from '../engine/index.ts';
+import { isEngineHandle } from '../engine/manifest.ts';
 import type { SessionEvent } from '../engine/session.ts';
 import { tell } from '../engine/session-routes.ts';
 import { classifyErrors, ConfigurationError, E2EError, InfrastructureError, TestError } from '../internal/errors.ts';
@@ -20,8 +20,7 @@ import { rejectUnknownOptions } from '../internal/options.ts';
 import { waitAtMost } from '../internal/time.ts';
 import { isLaunchedContext } from '../run/context.ts';
 import { checkContextName, checkSignal, checkStorage, contextState } from '../run/context-options.ts';
-import type { AttemptGuests, GuestHost, GuestSeat, MadeGuest, NamedContext } from '../run/guest-steps.ts';
-import { closeGuestSession, closeHost, openWithOutput, throwClosingErrors, type HostOutput } from '../run/host-lifecycle.ts';
+import { closeHost, closeSession, openWithOutput, throwClosingErrors, type HostOutput } from '../run/host-lifecycle.ts';
 import { redactOpening } from '../run/redact-opening.ts';
 import { registerProviderKeys, shareStaticSecrets } from '../run/secrecy.ts';
 import { targetIdentity } from '../run/sessions.ts';
@@ -32,7 +31,7 @@ import { WorkerModels } from '../run/worker-models.ts';
 import type { AppConfig, CacheConfig, CacheMode, SecretsConfig } from '../types.ts';
 import type { AgentsConfig } from '../types/agent-config.ts';
 import type { Context, LaunchEngine } from '../types/context.ts';
-import { currentGuests, FailureWatch, ownedGuest, visitingGuest, waitedOut, type SessionGuest } from './internals.ts';
+import { FailureWatch } from './internals.ts';
 
 export interface LaunchOptions {
   /** The app: `url` on a browser; `bundleId` or `appPath` on a device, and `linkBase` for `app.open(path)` there. */
@@ -102,32 +101,21 @@ const RETAINED_STEPS = 500;
  * Launches `engine`: prepares it (a first-run browser download, a device
  * lease), starts one worker scope, and opens the first context on it.
  * Contexts may share one engine instance across `launch` calls: each call
- * starts its own scope.
+ * starts its own scope. Even inside a test, the caller closes the context
+ * with `await using` or `close()`. Its steps and videos stay out of the report.
  */
 export function launch<Engine extends LaunchEngine>(engine: Engine, options?: LaunchOptions): Promise<Context<Engine>>;
 export function launch(engine: LaunchEngine, options: LaunchOptions = {}): Promise<Context> {
   let checked: CheckedLaunch;
   try {
-    // Checked before the seat is reserved: a launch these refuse opens nothing the test must answer for.
     checked = checkLaunch(engine, options);
   } catch (cause) {
     return Promise.reject(cause);
   }
-  // Reserved before anything is awaited, so the worker is the test's that is launching it and no later one's.
-  const owner = currentGuests();
-  // Its first context's name too: two launch() calls racing in one test keep the `launch-<n>` names of the order they were called in.
-  const reserved = owner === undefined ? undefined : { owner, seat: owner.host(), name: owner.launchName() };
-  return waitedOut(reserved?.seat, launchFamily(engine, options, checked, reserved));
+  return launchFamily(engine, options, checked);
 }
 
-/** The seat of a worker in the test launching it, with the test's offer it was reserved on and its first context's name. */
-interface HostSeat {
-  readonly owner: AttemptGuests;
-  readonly seat: GuestSeat<GuestHost, true>;
-  readonly name: MadeGuest;
-}
-
-/** What `launch` reads off its arguments before it reserves a seat: a getter that throws among them throws with no seat to give back. */
+/** What `launch` reads off its arguments before it opens anything. */
 interface CheckedLaunch {
   readonly timeout: number | undefined;
   readonly projectRoot: string;
@@ -183,16 +171,13 @@ interface Family {
   closing: Promise<void> | undefined;
 }
 
-/** Opens the worker `launch` checked and its first context, on the seat `launch` reserved for it when a test is launching it. */
-async function launchFamily(engine: LaunchEngine, options: LaunchOptions, checked: CheckedLaunch, reserved: HostSeat | undefined): Promise<Context> {
-  const owner = reserved?.owner;
-  const seat = reserved?.seat;
+/** Opens the worker `launch` checked and its first context. */
+async function launchFamily(engine: LaunchEngine, options: LaunchOptions, checked: CheckedLaunch): Promise<Context> {
   let opened: { readonly config: ResolvedConfig; readonly target: ResolvedTarget; readonly host: StandaloneHost };
   let output: HostOutput;
   /** Stops sharing the secrets with the contexts beside them; set once they are shared. */
   let withdrawSecrets = (): void => undefined;
   try {
-    // A temporary directory is made inside the try, so a failure to make it gives the seat back too.
     ({ opened, output } = await openWithOutput(checked.artifactsDir === undefined ? undefined : path.resolve(checked.projectRoot, checked.artifactsDir), 'e2e-core-', ({ dir }) => redactOpening(async () => {
       const env = process.env;
       // Before the engine prepares with it: a failure there can quote a key only this environment holds.
@@ -217,13 +202,7 @@ async function launchFamily(engine: LaunchEngine, options: LaunchOptions, checke
       }
       // Set past resolution, which keeps a run's output inside its project: a program's lives where it says.
       const config: ResolvedConfig = { ...resolved, output: dir };
-      const withdrawStatic = shareStaticSecrets(config.allSecrets);
-      // What a context of a test's worker came to know stays shared as long: the test can dispose of it and go on reading screens that show it.
-      const held: (() => void)[] = [];
-      withdrawSecrets = () => {
-        withdrawStatic();
-        for (const release of held.splice(0)) release();
-      };
+      withdrawSecrets = shareStaticSecrets(config.allSecrets);
       const target = config.targets[0]!;
       // Checked before the engine prepares, and again as it restores: an expired or mismatched Blob downloads no browser and leases no device.
       if (checked.storage !== undefined) restorableStorage('launch()', checked.storage, target);
@@ -235,24 +214,17 @@ async function launchFamily(engine: LaunchEngine, options: LaunchOptions, checke
         // Workers name their targets alike, so their artifact folders are named after a token per worker instead.
         // Random, so workers in other processes, worker threads, or copies of this package differ too.
         hostId: randomBytes(12).toString('hex'),
-        signal: anySignal(options.signal, seat?.signal),
+        signal: anySignal(options.signal),
         onEvent,
-        ...(seat === undefined ? {} : { holdSecrets: (release: () => void) => held.push(release) }),
         ...(onEvent === undefined ? {} : { notice: (_target: string, message: string) => onEvent({ type: 'notice', message }) }),
       });
       return { config, target, host };
     })));
   } catch (cause) {
     withdrawSecrets();
-    // The seats are settled whatever the opening failed with.
-    if (seat?.signal.aborted === true) owner?.gaveUp(cause);
-    // The caller meets this rejection, so nothing of the opening is left running in the test.
-    else seat?.release();
     throw cause;
   }
   const family: Family = { config: opened.config, target: opened.target, host: opened.host, recordings: storedRecordingsFor(opened.config.cache), timeout: checked.timeout, open: new Set(), lostCleanups: [], closing: undefined };
-  /** Whether the test that launched the worker has taken charge of its end. */
-  let owned = false;
   const disposeAll = (): Promise<void> => published(family, () => (async () => {
       const errors = await closeHost({
         // Each context's dispose throws what it found, as a program meets it.
@@ -265,8 +237,7 @@ async function launchFamily(engine: LaunchEngine, options: LaunchOptions, checke
             try {
               return await family.host.close();
             } finally {
-              // A test that launched the worker keeps its secrets shared until the test ends.
-              if (!owned) withdrawSecrets();
+              withdrawSecrets();
             }
           },
         },
@@ -274,21 +245,9 @@ async function launchFamily(engine: LaunchEngine, options: LaunchOptions, checke
       });
       throwClosingErrors(errors, 'disposing of the context');
     })());
-  // A worker a test launched is the test's to end: the attempt disposes of it if the test does not.
-  owned = seat?.take({ close: disposeAll, release: withdrawSecrets }) === true;
-  if (seat !== undefined && !owned) {
-    await disposeAll();
-    const gaveUp = new E2EError('infrastructure', 'CANCELLED', 'the test that launched the context ended before it was open');
-    owner?.gaveUp(gaveUp);
-    throw gaveUp;
-  }
-  // The test that reserved the worker owns its first context too, whatever runs by the time it opens.
-  const guest = reserved === undefined ? visitingGuest() : ownedGuest(reserved.owner, reserved.name, 'launch()');
   try {
-    return await openContext(family, { storage: checked.storage, signal: undefined, api: 'launch()', name: undefined, named: undefined }, guest, disposeAll);
+    return await openContext(family, { storage: checked.storage, signal: undefined, api: 'launch()', name: undefined }, disposeAll);
   } catch (cause) {
-    // The caller meets this rejection: the seat of the context that never opened is released, not left for the test to have awaited.
-    guest.failed(cause);
     try {
       await disposeAll();
     } catch (cleanup) {
@@ -313,15 +272,12 @@ function errorMessage(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
 }
 
-/** `create()` on any context of `family`: a sibling on the same worker, for the guest decided when the call was made. */
+/** Opens a sibling context on the same worker. */
 function createSibling(family: Family, options: unknown): Promise<Context> {
   let storage: Blob | undefined;
   let signal: AbortSignal | undefined;
   let name: string | undefined;
-  let named: NamedContext | undefined;
-  let guest: SessionGuest;
   try {
-    // Every option is read here, before the guest seat is reserved: a getter that throws leaves no seat behind.
     if (options !== undefined && (typeof options !== 'object' || options === null)) throw new TestError('INVALID_ARGUMENT', 'context.create() takes { name, storage, signal }');
     rejectUnknownOptions('context.create', options, CREATE_OPTION_KEYS);
     const givenName: unknown = options === undefined ? undefined : Reflect.get(options, 'name');
@@ -329,26 +285,14 @@ function createSibling(family: Family, options: unknown): Promise<Context> {
     name = givenName;
     ({ storage, signal } = contextState(options));
     if (storage !== undefined) restorableStorage('context.create()', storage, family.target);
-    const owner = currentGuests();
-    // Reserved across the test, whichever create() made the context, before anything is awaited: a second one of the name is refused however long this one takes.
-    if (owner === undefined) guest = visitingGuest();
-    else {
-      named = name === undefined ? owner.names.takeUnnamed() : owner.names.take(name);
-      guest = ownedGuest(owner, named, 'context.create()');
-    }
   } catch (cause) {
     return Promise.reject(cause);
   }
-  return guest.opening(openContext(family, { storage, signal, api: 'context.create()', name, named }, guest, undefined).catch((cause: unknown) => {
-    // Nothing was recorded under the key of a context never seated: the next of its name takes it.
-    named?.giveBack();
-    guest.failed(cause);
-    throw cause;
-  }));
+  return openContext(family, { storage, signal, api: 'context.create()', name }, undefined);
 }
 
 /**
- * Opens one context of `family` for `guest`. `disposeAll` is the first
+ * Opens one context of `family`. `disposeAll` is the first
  * context's: its dispose ends the whole family. A sibling's ends itself.
  */
 async function openContext(
@@ -359,10 +303,7 @@ async function openContext(
     /** The call opening it, as a refused storage names it. */
     readonly api: string;
     readonly name: string | undefined;
-    /** The name the context took in the test, freed when it closes. */
-    readonly named: NamedContext | undefined;
   },
-  guest: SessionGuest,
   disposeAll: (() => Promise<void>) | undefined,
 ): Promise<Context> {
   if (family.closing !== undefined) throw disposedOf();
@@ -385,7 +326,7 @@ async function openContext(
   let failedToOpen = false;
   /** Aborts the opening when the context is disposed of before it is open. */
   const abandoned = new AbortController();
-  const signal = anySignal(options.signal, guest.signal, abandoned.signal);
+  const signal = anySignal(options.signal, abandoned.signal);
   let opening: Promise<StandaloneAttempt> | undefined;
   const closeOwn = (): Promise<void> => published(own, async () => {
     try {
@@ -398,7 +339,7 @@ async function openContext(
       const settlement = opened.budget.signal.aborted ? undefined : failures.settlement(opened.steps);
       opened.cancel();
       const flush = cache === undefined ? [] : [() => waitAtMost(settleStagedTraces(cache, settlement), config.cleanupTimeout)];
-      throwClosingErrors(await closeGuestSession(opened, guest, flush), 'disposing of the context');
+      throwClosingErrors(await closeSession(opened, flush), 'disposing of the context');
     } catch (cause) {
       // The opener and the family may both await this close. Only the close itself records its failure.
       if (!failedToOpen) throw cause;
@@ -406,7 +347,6 @@ async function openContext(
     } finally {
       // Counted among the family's contexts until it is closed: the first context's dispose awaits this same close before it ends the worker.
       family.open.delete(closeOwn);
-      options.named?.release();
     }
   });
   const dispose = disposeAll ?? closeOwn;
@@ -421,13 +361,6 @@ async function openContext(
   opening = redactOpening(() => family.host.openAttempt({
     signal,
     onProgress: failures.onProgress,
-    mirror: guest.mirror,
-    onScreenshot: guest.screenshot,
-    onRecording: guest.recording,
-    onRecordingLink: guest.recordingLink,
-    onDownload: guest.download,
-    // A test that keeps videos keeps one of each context it opens too, when the engine can record it; a program's own context records none.
-    ...(guest.recordsVideo ? { video: { keep: 'always', policy: 'best-effort' } as const } : {}),
     cancelsOnClose: {
       closed: () => new E2EError('infrastructure', 'CANCELLED', 'the context is disposed of'),
       cut: (call) => new E2EError('infrastructure', 'CANCELLED', `the context was disposed of while ${call} was running`),
@@ -489,10 +422,6 @@ async function openContext(
     throw new E2EError('infrastructure', 'CANCELLED', 'the context was disposed of or cancelled while it was opening');
   }
   Object.freeze(context);
-  if (!guest.attach({ root: config.projectRoot, busy: () => opened.steps.busy, abandonRunning: () => opened.steps.abandonRunning(), close: closeOwn })) {
-    await closeOwn();
-    throw new E2EError('infrastructure', 'CANCELLED', 'the test that opened the context ended before it was open');
-  }
   return context;
 }
 

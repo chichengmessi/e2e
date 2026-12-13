@@ -1,16 +1,14 @@
 /**
- * The recording seam every engine's provider shares: a hosted browser or
- * device service recording the attempt itself, in place of the engine's own
+ * The recording seam a device provider shares with the engine: a hosted device
+ * service recording the attempt itself, in place of the engine's own
  * capture. A provider's `record` starts a `ProviderRecording` for the lease
  * the attempt rides; `stopProviderRecording` ends it and checks what the
- * provider handed back, so every engine turns a recording into a
- * `VideoSegment` the same way.
+ * provider handed back, as a `VideoSegment`.
  */
 
 import { mkdirSync, openAsBlob, statSync } from 'node:fs';
 import path from 'node:path';
-import { EngineError } from './contract.ts';
-import type { VideoSegment } from './index.ts';
+import { EngineError, type VideoSegment } from '@e2e-dev/core/engine';
 
 /** Handed to a provider's `record`, once per attempt that records video. */
 export interface ProviderRecordContext {
@@ -41,7 +39,7 @@ export type ProviderRecordingResult =
   | { readonly file: string }
   | { readonly url: string; readonly mediaType: string };
 
-/** A recording a provider's service makes of the browser or device it leased, as `record` started it. */
+/** A recording a provider's service makes of the device it leased, as `record` started it. */
 export interface ProviderRecording {
   /** When the recording started, as an ISO timestamp; its first frame is at or just after it. */
   readonly startedAt: string;
@@ -56,7 +54,7 @@ export interface ProviderRecordingTarget {
    * the engine keeps it until the handle is disposed.
    */
   readonly dir: string;
-  /** The provider as error messages name it: `browser provider "kernel"`. */
+  /** The provider as error messages name it: `device provider "browserstack"`. */
   readonly provider: string;
   /** The lease the recording covers, named in error messages. */
   readonly leaseId: string;
@@ -65,7 +63,7 @@ export interface ProviderRecordingTarget {
 
 /**
  * Whether `value` is a recording a provider's `record` may hand back: a
- * parseable start time and a `stop`. Every engine checks what `record`
+ * parseable start time and a `stop`. The engine checks what `record`
  * resolved to with this before it keeps it, so a malformed one fails the
  * start, named, instead of the stop.
  */
@@ -135,7 +133,7 @@ const MAX_VIDEO_URL_CHARS = 2048;
  * the one shape the report admits for a video a hosted service keeps;
  * undefined for anything else.
  */
-export function hostedVideoUrl(url: unknown): string | undefined {
+function hostedVideoUrl(url: unknown): string | undefined {
   if (typeof url !== 'string') return undefined;
   try {
     const parsed = new URL(url);

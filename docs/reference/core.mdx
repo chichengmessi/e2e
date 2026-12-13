@@ -48,6 +48,12 @@ whose `newSession()` opened a session.
 Prepares an engine, starts a worker on it, and returns the first context.
 The first launch of `web()` downloads a browser.
 
+`launch()` runs independently of the test runner, even inside an `e2e` test.
+The runner no longer closes the context or includes its steps, screenshots,
+or videos in the test report. Use `await using` or call `await context.close()`.
+For automatic cleanup and reporting, call
+[`context.create()`](/reference/context#create) on the test's `context` fixture.
+
 ```ts
 await using context = await launch(web(), {
   app: { url: 'https://shop.example.com' },
@@ -305,15 +311,12 @@ await using second = await context.create({ storage, signal: AbortSignal.timeout
 
 `ContextOptions.name` separates recordings by flow. Use 1 to 64 ASCII letters,
 digits, underscores, dots or hyphens. Names made only of dots and the names
-`default`, `video` and `launch-<n>` are reserved, ignoring case.
+`default` and `video` are reserved, ignoring case.
 The root and unnamed contexts share the default replay scope.
-Inside an e2e test, the name also labels steps and video. Open contexts in
-the same test must have distinct names, ignoring case. The report assigns
-`context-<n>` when you omit the name.
 
 | Throws | When |
 | --- | --- |
-| `INVALID_ARGUMENT` | An option is unknown, `name` is not one `context.create()` takes or is taken by an open context of the test, `storage` is not a `Blob`, or `signal` is not an `AbortSignal`. |
+| `INVALID_ARGUMENT` | An option is unknown, `name` is not one `context.create()` takes, `storage` is not a `Blob`, or `signal` is not an `AbortSignal`. |
 | `SESSION_MISMATCH` | `storage` is a `Blob` this process read on another engine, engine version, or app. |
 | `SESSION_EXPIRED` | `storage` is a `Blob` this process read whose storage has expired. |
 | `SESSION_INVALID` | `storage` holds no storage the engine wrote. |

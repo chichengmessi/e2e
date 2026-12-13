@@ -10,13 +10,7 @@ import { jsonSchema } from 'ai';
 import { z } from 'zod';
 import { launch, secrets, type Context, type SessionEvent, type WindowContext } from '@e2e-dev/core';
 import { defineEngine } from '@e2e-dev/core/engine';
-import { publishAttempt } from '@e2e-dev/core/lib/expect/attempt';
-import { SoftFailures } from '@e2e-dev/core/lib/expect/soft';
-import { DEFAULT_PASS_OPTIONS } from '@e2e-dev/core/lib/config/validate';
-import { Deadline } from '@e2e-dev/core/lib/internal/time';
-import { AttemptBudget } from '@e2e-dev/core/lib/run/budget';
 import { openCoreHost } from '@e2e-dev/core/lib/run/standalone';
-import { ContextNames } from '@e2e-dev/core/lib/run/made-contexts';
 import { resolveProjectConfig } from '@e2e-dev/core/lib/config/resolve';
 import { createFakeEngine, FAKE_APP, FAKE_STORAGE, type FakeEngineHandle } from '../helpers/fake-engine.ts';
 
@@ -372,42 +366,6 @@ test('needs db', async () => {});
     // A program's launch shares its values while it is open, and no longer.
     await phone.close();
     expect(await browser.screen.tree()).toContain(PHONE);
-  });
-
-  it('disposes of a launch, and a sibling, whose test gave up its seat while it was opening', async () => {
-    const ended = new AbortController();
-    let seats = 0;
-    let contexts = 0;
-    /** The openings each seat was handed, for the test to wait out: each settles once it has closed what it opened. */
-    const waited: Promise<unknown>[] = [];
-    const gaveUp = { signal: new AbortController().signal, take: () => undefined, release: () => undefined, wait: (opening: Promise<unknown>) => { waited.push(opening); } };
-    const steps = { progress: () => undefined, video: () => Promise.resolve(), screenshot: () => Promise.resolve(), recording: () => Promise.resolve(), download: () => Promise.resolve(), recordingLink: () => Promise.resolve(), verified: () => undefined, placed: () => undefined };
-    const wait = (opening: Promise<unknown>): void => void waited.push(opening);
-    const kept = { signal: new AbortController().signal, take: () => true as const, release: () => undefined, wait };
-    const keptContext = { signal: new AbortController().signal, take: () => steps, release: () => undefined, wait };
-    publishAttempt(
-      {
-        attemptId: 'a1', testKind: 'test', assertionTimeout: 1_000, budget: new AttemptBudget(ended.signal, new Deadline(1_000)), soft: new SoftFailures(), toPass: DEFAULT_PASS_OPTIONS, recordSecondaryError: () => undefined,
-        // The first worker and its first context are taken, a sibling is not; the second worker is not taken either.
-        guests: { video: false, names: new ContextNames(), launchName: () => ({ name: `launch-${seats + 1}`, key: `launch-${seats + 1}` }), host: () => ((seats += 1) === 1 ? kept : gaveUp), session: () => ((contexts += 1) === 1 ? keptContext : gaveUp), visit: () => steps, gaveUp: () => undefined },
-      },
-      ended.signal,
-    );
-    try {
-      const fake = createFakeEngine({ scene: shop });
-      const context = await host(fake.engine, { app: FAKE_APP });
-      const opening = context.create();
-      await expect(opening).rejects.toMatchObject({ code: 'CANCELLED', message: expect.stringContaining('ended before it was open') });
-      expect(fake.stats()).toMatchObject({ opens: 2, closes: 1 });
-
-      const dropped = createFakeEngine({ scene: shop });
-      const launching = launch(dropped.engine, { app: FAKE_APP, cwd: dir });
-      await expect(launching).rejects.toMatchObject({ code: 'CANCELLED', message: expect.stringContaining('ended before it was open') });
-      await Promise.allSettled(waited);
-      expect(dropped.stats()).toMatchObject({ starts: 1, disposes: 1 });
-    } finally {
-      ended.abort();
-    }
   });
 
   it('hands secrets out by name and redacts their values from what the screen reads', async () => {

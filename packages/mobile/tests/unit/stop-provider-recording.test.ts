@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { isProviderRecording, stopProviderRecording, type ProviderRecording, type ProviderRecordingResult } from '@e2e-dev/core/lib/engine/index';
+import { isProviderRecording, stopProviderRecording, type ProviderRecording, type ProviderRecordingResult } from '../../src/provider-recording.ts';
 
 describe('stopProviderRecording', () => {
   const made: string[] = [];
@@ -12,7 +12,7 @@ describe('stopProviderRecording', () => {
   const target = () => {
     const root = mkdtempSync(path.join(tmpdir(), 'e2e-provider-recording-'));
     made.push(root);
-    return { dir: path.join(root, 'video'), provider: 'browser provider "cloud"', leaseId: 'lease-7', signal: new AbortController().signal };
+    return { dir: path.join(root, 'video'), provider: 'device provider "cloud"', leaseId: 'lease-7', signal: new AbortController().signal };
   };
   afterEach(() => {
     for (const dir of made.splice(0)) rmSync(dir, { recursive: true, force: true });
@@ -59,7 +59,7 @@ describe('stopProviderRecording', () => {
     for (const result of [{ file: '../escape.mp4' }, { file: 'missing.mp4' }, { file: 'nul\0.mp4' }, { url: 'file:///tmp/r.mp4', mediaType: 'video/mp4' }, { url: 'https://', mediaType: 'video/mp4' }, { url: 'https://cloud.example/r' }, tooLong, 'replay.mp4']) {
       await expect(stopProviderRecording(recording(async () => result), target())).rejects.toMatchObject({
         code: 'ENGINE_FAILURE',
-        message: expect.stringContaining('browser provider "cloud" recording lease lease-7 finished without naming a file'),
+        message: expect.stringContaining('device provider "cloud" recording lease lease-7 finished without naming a file'),
       });
     }
   });
@@ -77,14 +77,14 @@ describe('stopProviderRecording', () => {
     writeFileSync(where.dir, 'a file where the directory goes');
     await expect(stopProviderRecording(recording(async () => ({ file: 'replay.mp4' })), where)).rejects.toMatchObject({
       code: 'ENGINE_FAILURE',
-      message: expect.stringContaining('browser provider "cloud" recording lease lease-7 has no video directory to write into'),
+      message: expect.stringContaining('device provider "cloud" recording lease lease-7 has no video directory to write into'),
     });
   });
 
   it('names the provider and the lease when the stop itself fails', async () => {
     await expect(stopProviderRecording(recording(async () => { throw new Error('502 from the recorder'); }), target())).rejects.toMatchObject({
       code: 'ENGINE_FAILURE',
-      message: 'browser provider "cloud" recording lease lease-7 could not finish: 502 from the recorder',
+      message: 'device provider "cloud" recording lease lease-7 could not finish: 502 from the recorder',
     });
   });
 });

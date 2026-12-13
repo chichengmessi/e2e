@@ -180,7 +180,7 @@ describe('web engine lifecycle', () => {
     expect(engine.name).toBe('web');
     await withHandle(engine, app, async (handle) => {
       const { actions, pointerActions } = handle;
-      const members = ['back', 'flush', 'info', 'locate', 'measureViewportIntersection', 'navigate', 'observe', 'perform', 'performAt', 'readStyle', 'reset', 'resize', 'restart'] as const;
+      const members = ['back', 'flush', 'info', 'locate', 'measureViewportIntersection', 'navigate', 'observe', 'perform', 'performAt', 'reset', 'resize', 'restart'] as const;
       expect(members.filter((member) => typeof handle[member] !== 'function')).toEqual([]);
       const hooks = (group: object | undefined) => Object.entries(group ?? {}).filter(([, value]) => typeof value === 'function').map(([name]) => name).toSorted();
       expect(hooks(handle.artifacts)).toEqual(['screenshot', 'startVideo', 'stopVideo']);

@@ -1,8 +1,8 @@
 /** Owns one attempt's live binding, its tabs, recovery, references, and recordings. */
 import type { Browser, BrowserContext, BrowserContextOptions, Page, Request } from 'playwright-core';
-import { EngineError, FIRST_SCREEN, raceAbort, TestError, withinCleanupBudget, type EngineCall, type VideoSegment, type ViewportSize } from '@e2e-dev/core/engine';
+import { callAborted, EngineError, FIRST_SCREEN, raceAbort, TestError, withinCleanupBudget, type EngineCall, type VideoSegment, type ViewportSize } from '@e2e-dev/core/engine';
 import { attachPersistent, recoveryFailed, targetIdentity, type CdpEndpointResolver, type SessionBinding, type TargetIdentity } from './cdp-recovery.ts';
-import { connectionAbort, withConnectionBudget, withOperationDeadline, type ConnectionBudget, type OperationBound } from './operation-budget.ts';
+import { withConnectionBudget, withOperationDeadline, type ConnectionBudget, type OperationBound } from './operation-budget.ts';
 import { RefIds, RefRegistry } from './refs.ts';
 import type { LeaseRecording } from './provider.ts';
 import { ProviderVideo } from './provider-video.ts';
@@ -176,7 +176,7 @@ export class AttemptSession {
     bound: OperationBound = 'deadline',
   ): Promise<T> {
     const signal = AbortSignal.any([operation.signal, this.lifetime.signal]);
-    if (signal.aborted) throw connectionAbort(signal, label);
+    if (signal.aborted) throw callAborted(signal, label);
     if (this.state.kind === 'failed') throw this.state.error;
     const persistent = this.options.persistent;
     const reconnect = (
@@ -218,17 +218,17 @@ export class AttemptSession {
     open: () => Promise<SessionBinding>,
     { recover, storageState }: { recover?: boolean; storageState?: StorageState | undefined } = {},
   ): Promise<void> {
-    if (budget.signal.aborted) throw connectionAbort(budget.signal, 'connection');
+    if (budget.signal.aborted) throw callAborted(budget.signal, 'connection');
     // Only a storage restore can fall back to a live binding, including its tab references.
     const fallback = storageState === undefined ? undefined : previous;
     if (fallback === undefined) this.invalidate();
     const running = Promise.resolve().then(async () => {
-      if (budget.signal.aborted) throw connectionAbort(budget.signal, 'connection');
+      if (budget.signal.aborted) throw callAborted(budget.signal, 'connection');
       const candidate = await open();
       const close = () => { void this.release(candidate).catch(() => undefined); };
       budget.signal.addEventListener('abort', close, { once: true });
       try {
-        if (budget.signal.aborted) throw connectionAbort(budget.signal, 'connection');
+        if (budget.signal.aborted) throw callAborted(budget.signal, 'connection');
         if (storageState !== undefined) await restoreStorage(candidate.context, storageState);
         await this.options.configure(candidate.context);
         // Offline belongs to the context and to the CDP session that set it, so a replaced context and a new transport take it again.
@@ -244,8 +244,8 @@ export class AttemptSession {
           await this.video.pageOpened(candidate.page);
         }
         if (fallback !== undefined && !budget.signal.aborted) await this.video.pageClosing();
-        if (budget.signal.aborted) throw connectionAbort(budget.signal, 'connection');
-        if (this.state !== pending) throw connectionAbort(this.lifetime.signal, 'connection');
+        if (budget.signal.aborted) throw callAborted(budget.signal, 'connection');
+        if (this.state !== pending) throw callAborted(this.lifetime.signal, 'connection');
         if (fallback !== undefined) {
           this.invalidate();
           this.tabs.dropAll();
@@ -259,7 +259,7 @@ export class AttemptSession {
       }
     });
     const work = raceAbort(running, budget.signal, 'connection').catch((cause: unknown) => {
-      const error = budget.signal.aborted ? connectionAbort(budget.signal, 'connection') : translatePwError(cause, 'connection');
+      const error = budget.signal.aborted ? callAborted(budget.signal, 'connection') : translatePwError(cause, 'connection');
       if (this.state === pending) {
         this.state = fallback === undefined ? { kind: 'failed', binding: previous, error } : { kind: 'ready', binding: fallback };
       }

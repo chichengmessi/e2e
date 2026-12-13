@@ -232,10 +232,13 @@ test('two users', { sessions: ['reviewer'] }, async ({ context }) => {
 - `name` is what the report calls the context. It is 1 to 64 ASCII letters,
   digits, `_`, `.`, or `-`, and unique among the test's open contexts.
   Names are compared without case: `Reviewer` and `reviewer` are one name,
-  and `default`, `video`, and `launch-<n>` are refused.
+  and `default` and `video` are refused.
 - `session` is a session a setup test saved. The test must list it in its
   [`sessions`](/reference/test#sessions) or `session` option, so the setup
-  test runs first. Without `session` or `storage` the context starts signed out.
+  test runs first. Without `session` or `storage`, browser and Electron
+  contexts start signed out; mobile takes another free device from the pool
+  with whatever app data that device holds (mobile and Electron save no
+  sessions).
 - From `e2e` 0.27.0, `storage` restores a [storage Blob](/reference/core#storage)
   from the same engine and app. Passing both `storage` and `session` throws
   `INVALID_ARGUMENT`. Use `signal` to cancel opening and subsequent operations.
@@ -435,8 +438,9 @@ await agent.act('Pay with the saved card');
 | `context.create({ session })` | yes | - | - | - |
 
 A member marked - is a type error when `test` comes from the engine's
-package, with one exception: `context.create({ session })` compiles on
-Electron, where no setup test can save a session to name.
+package or from [`createTest`](/reference/test#createtest), with one
+exception: `context.create({ session })` compiles on Electron and mobile,
+where no setup test can save a session to name.
 `context.create()` on a web target without a fresh browser context, and
 `close()` on the test's own context, compile and fail at run time.
 

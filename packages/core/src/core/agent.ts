@@ -8,7 +8,7 @@ export type {
 // What a custom executor is written against, as the `e2e` entry has it.
 export type {
   ExecutorActions, ExecutorAnswer, ExecutorAttempt, ExecutorBudgets, ExecutorExtension, ExecutorImage, ExecutorModelCall, ExecutorNode, ExecutorObservation, ExecutorObserveOptions,
-  ExecutorPixels, ExecutorQuestion, ExecutorReadOptions, ExecutorReadResult, ExecutorStep, ExecutorTarget, ExecutorVerb, PointDragResult, PointHit,
+  ExecutorPixels, ExecutorQuestion, ExecutorStep, ExecutorTarget, ExecutorVerb, PointDragResult, PointHit,
   PointTapResult, ReplayedPrefix, ReplayHandOffReason, StepExecutor, StepExecutorContext, StepVerdict, StepVerdictStatus,
 } from '../agent/executor.ts';
 export type { StepCacheInfo } from '../run/steps.ts';

@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { ctrf, json, junit, line, list as listReporter, markdown } from '../../src/reporters.ts';
 import {
   credentials,
+  createTest,
   defineConfig,
   defineService,
   expect,
@@ -115,7 +116,7 @@ import { launch, secrets as coreSecrets, type Context, type WindowContext, type 
 import { web as webEngine, type FrameScreen, type WebFixtures, type WebScreen } from '@e2e-dev/web';
 import type { WindowScreen } from '@e2e-dev/core';
 import { engineBrand, expectationBrand, locatorBrand, secretBrand } from '@e2e-dev/core/lib/internal/brands';
-import { defineEngine } from '../../src/engine/index.ts';
+import { callAborted, CallBudget, defineEngine, raceAbort, translateCallFailure, waitDeadline, type CallFailureTranslation } from '../../src/engine/index.ts';
 // @ts-expect-error isDefinedTool left e2e/agent: config loading checks each tools entry itself
 import { isDefinedTool } from '../../src/agent/public.ts';
 // @ts-expect-error createAgent left e2e/agent: an agents entry is the plain object it took
@@ -163,15 +164,9 @@ declare const renamedStore: import('../../src/index.ts').TraceCacheStore;
 renamedStore;
 declare const artifactStore: ArtifactStore;
 const toolContext = getToolContext({});
-void toolContext.read({ id: 'n1' }, { style: ['color', 'font-weight', 'visibility', 'opacity'] });
-// @ts-expect-error arbitrary CSS properties, URLs and generated content are not readable
-void toolContext.read({ id: 'n1' }, { style: ['content'] });
-// @ts-expect-error custom properties are not readable
-void toolContext.read({ id: 'n1' }, { style: ['--token'] });
-// @ts-expect-error reads address listed nodes, never selectors
-void toolContext.read('body', { style: ['color'] });
-// @ts-expect-error reads cannot evaluate code
-void toolContext.read({ id: 'n1' }, { style: ['color'], evaluate: 'document.cookie' });
+void toolContext.observe({ tree: true });
+// @ts-expect-error project tools have no computed-style reader
+void toolContext.read;
 declare const asyncExpectation: AsyncExpectation;
 declare const screen: Screen;
 declare const engine: EngineHandle;
@@ -222,6 +217,8 @@ disposeOptions.timeoutMs satisfies number | undefined;
 ({ name: 'toy', version: '1.0.0', platform: 'web', start: toyStart, async endAttempt() {} }) satisfies ToyEngine;
 // Every operation is a member of the handle open returns, and takes its call last.
 ({ back: async (call: EngineCall) => void call.timeoutMs, dispose: async () => {} }) satisfies EngineSessionHandle;
+// @ts-expect-error CSS inspection is outside the engine contract
+'readStyle' satisfies keyof EngineSessionHandle;
 // @ts-expect-error an operation is the handle's, never the engine's
 ({ name: 'toy', version: '1.0.0', platform: 'web', start: toyStart, back: async (call: EngineCall) => void call.timeoutMs }) satisfies ToyEngine;
 ({
@@ -617,7 +614,8 @@ runFinished.systemLoad satisfies Report['run']['systemLoad'];
 // @ts-expect-error the exit codes are the closed set a run ends with
 5 satisfies RunExitCode;
 declare const executorContext: StepExecutorContext;
-void executorContext.read({ id: 'n1' }, { style: ['color'] });
+// @ts-expect-error executors have no computed-style reader
+void executorContext.read;
 executorContext.target.verbs satisfies ReadonlySet<ExecutorVerb>;
 executorContext.attempt.titlePath satisfies readonly string[];
 'tapAt' satisfies ExecutorVerb;
@@ -987,6 +985,12 @@ describe.only('checkout', { only: true }, () => {});
 test.describe.only('asynchronous', async () => {});
 // @ts-expect-error only is true or false, never a reason
 test.describe('checkout', { only: 'debugging' }, () => {});
+
+type SwipeAction = Extract<import('../../src/engine/index.ts').LocatorAction, { kind: 'swipe' }>;
+({ kind: 'swipe', direction: 'down' }) satisfies SwipeAction;
+({ kind: 'swipe', direction: 'down', continuation: true }) satisfies SwipeAction;
+// @ts-expect-error Only a repeat swipe carries the hint.
+({ kind: 'swipe', direction: 'down', continuation: false }) satisfies SwipeAction;
 
 declare const payloadUploadAction: Extract<import('../../src/engine/index.ts').LocatorAction, { kind: 'setInputFilePayloads' }>;
 payloadUploadAction.files[0]!.buffer satisfies Uint8Array;
@@ -1537,6 +1541,99 @@ defineEngine({ name: 'tv', version: '1.0.0', start: toyStart });
 // @ts-expect-error an engine declares no fixtures: extend() adds members to the test's context
 defineEngine({ name: 'tv', version: '1.0.0', platform: 'tv', start: toyStart, fixtures: {} });
 
+// createTest(config) infers the config's target, platform, and service types directly from its argument.
+const mixedDefined = defineConfig({
+  targets: [
+    { name: 'pane', engine: paneEngine },
+    { name: 'handset', engine: handsetEngine },
+  ],
+});
+const createdTest = createTest(mixedDefined);
+createdTest('narrows on platform or context', async ({ app, platform, context }) => {
+  await app.open('/');
+  if (platform === 'web') {
+    await context.goto('/');
+    return;
+  }
+  await context.closeApp();
+});
+createdTest('narrows on context.platform', async ({ context }) => {
+  if (context.platform === 'web') await context.goto('/');
+  else await context.closeApp();
+});
+// @ts-expect-error closeApp is not on the web context
+createdTest('reads closeApp without narrowing', async ({ context }) => { await context.closeApp(); });
+// @ts-expect-error goto is not on the ios context
+createdTest('reads goto without narrowing', async ({ context }) => { await context.goto('/'); });
+createdTest('narrows with platforms option', { platforms: ['web'] }, async ({ context, platform }) => {
+  platform satisfies 'web';
+  await context.goto('/');
+});
+// @ts-expect-error context is a test fixture and unavailable in beforeAll
+createdTest.beforeAll(async ({ context }) => { void context; });
+// Custom fixtures chain onto createTest(config) via .extend().
+createdTest.extend<{ extra: string }>({
+  extra: async ({ platform, context }, use) => {
+    if (platform === 'web') await context.goto('/');
+    else await context.closeApp();
+    await use('ok');
+  },
+})('uses custom fixture beside inferred targets', async ({ extra, context }) => {
+  extra satisfies string;
+  if (context.platform === 'ios') await context.closeApp();
+});
+// createTest works with inline literals, `as const satisfies E2EConfig`, and plain `satisfies E2EConfig` too.
+createTest({ targets: [{ name: 'pane', engine: paneEngine }] })('infers inline literal targets', async ({ context, platform }) => {
+  platform satisfies 'web';
+  await context.goto('/');
+});
+createTest(constConfig)('infers const config platforms', async ({ platform, context }) => {
+  platform satisfies 'api' | 'plain' | 'ios';
+  if (platform === 'ios') await context.closeApp();
+});
+createTest(mixedConfig)('infers satisfies config targets', async ({ context }) => {
+  if (context.platform === 'web') await context.goto('/');
+  else await context.closeApp();
+});
+// createTest rejects annotated configs, annotated targets, and non-config values.
+// @ts-expect-error the annotated config type is rejected
+createTest(annotatedConfig);
+// @ts-expect-error a target spread from an annotated Target has no engine type either
+createTest(spreadConfig);
+// @ts-expect-error an inline array holding an annotated Target has no engine type either
+createTest({ targets: [annotatedTarget] });
+// @ts-expect-error a target without an engine is rejected
+createTest({ targets: [{ name: 'bad' }] });
+// @ts-expect-error createTest requires a config with targets
+createTest({});
+// @ts-expect-error createTest requires a config object
+createTest(42);
+
+// Engines that differ in screens/waitForScreen and MultiContext preserve their narrowed context and create() type through createTest.
+declare const singleContextWindowWorker: EngineWorker<EngineExtension<{}, {}, {}, {}, true, App, false>>;
+const singleContextWindowEngine = defineEngine({ name: 'desktop-like', version: '1.0.0', platform: 'macos', start: async () => singleContextWindowWorker });
+const mixedContextTest = createTest(defineConfig({
+  targets: [
+    { name: 'macos', engine: singleContextWindowEngine },
+    { name: 'ios', engine: handsetEngine },
+  ],
+}));
+mixedContextTest('keeps screens and omits create() on single-context window platform', { platforms: ['macos'] }, async ({ context }) => {
+  await context.screens();
+  await context.waitForScreen({ title: 'Settings' });
+  // @ts-expect-error single-context engine omits context.create()
+  await context.create({ name: 'second' });
+});
+mixedContextTest('preserves engine members on context.create() and omits screens on single-screen platform', { platforms: ['ios'] }, async ({ context }) => {
+  await context.closeApp();
+  const second = await context.create({ name: 'second' });
+  await second.closeApp();
+  // @ts-expect-error ios target holds one screen and has no screens()
+  await context.screens();
+});
+// @ts-expect-error context is unavailable in beforeAll on mixed configs too
+mixedContextTest.beforeAll(async ({ context }) => { void context; });
+
 // defineConfig types the services an app.command.env function receives from
 // the config's services. Data keeps its type, and each function of a
 // service's value becomes an async function.
@@ -1586,6 +1683,12 @@ const servicesConfig = defineConfig({
 
 // The config type passed to test.extend types the services fixture in tests, hooks, and fixtures of both scopes.
 const servicesTest = test.extend<{}, {}, typeof servicesConfig>();
+createTest(servicesConfig)('infers service types through createTest', async ({ services, context }) => {
+  services.mailbox.url satisfies string;
+  await services.mailbox.clear();
+  (await services.mailbox.admin.reset()) satisfies boolean;
+  await context.goto('/');
+});
 
 servicesTest.beforeEach(async ({ services }) => {
   await services.mailbox.clear();
@@ -2401,7 +2504,7 @@ void (blurTarget.blur satisfies (options?: ActionOptions) => Promise<void>);
 // @ts-expect-error blur accepts action options, not a selector
 void blurTarget.blur('input');
 
-void (true satisfies (Exclude<import('e2e/engine').LocatorActionKind, (typeof import('e2e/engine').KNOWN_LOCATOR_ACTION_KINDS)[number]> extends never ? true : false));
+void (true satisfies (Exclude<import('e2e/engine').LocatorActionKind, (typeof import('@e2e-dev/core/lib/engine/contract').KNOWN_LOCATOR_ACTION_KINDS)[number]> extends never ? true : false));
 
 // An engine's extension types its screens and app too, so launch() and a config's test.extend read them without a hand-written type.
 const webSession = await launch(webEngine());
@@ -2464,3 +2567,17 @@ test.extend<{}, {}, typeof windowsConfig>()('reads the windows on the target tha
 });
 // @ts-expect-error an engine that leaves its screens untyped holds one: no screens()
 void gadgetSession.screens();
+// The call primitives engines share, exported through e2e/engine.
+declare const primitiveCall: EngineCall;
+const callBudget = new CallBudget(primitiveCall, 'kiosk tap');
+void (callBudget.run(() => callBudget.send(async () => 'sent')) satisfies Promise<string>);
+void (callBudget.withdraw() satisfies () => void);
+void (callBudget.sent satisfies boolean);
+void (callBudget.waits satisfies typeof callBudget.deadline);
+void (callAborted(primitiveCall.signal, 'tap').code satisfies string);
+void (raceAbort(async () => 1, primitiveCall.signal, 'tap') satisfies Promise<number>);
+void (waitDeadline(1000).remaining() satisfies number);
+const callTranslation: CallFailureTranslation = translateCallFailure;
+void new CallBudget(primitiveCall, 'kiosk tap', (cause, label, committed) => callTranslation(cause, label, committed));
+// @ts-expect-error a translation returns an Error
+void new CallBudget(primitiveCall, 'kiosk tap', () => 'failed');

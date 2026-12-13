@@ -859,6 +859,8 @@ export function createApp(
       steps.run('app', 'app.stopRecording', '', async () => {
         const { ids, videos } = await recordings.stopSpan(engine.operation(), environment.artifacts);
         for (const id of ids) environment.steps.attachArtifact(id);
+        // A failure the engine reported fails the step once the recording is saved, never in place of it.
+        engine.session.throwPending();
         return videos;
       }),
   };

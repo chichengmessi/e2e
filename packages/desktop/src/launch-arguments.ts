@@ -1,6 +1,13 @@
-import { ConfigurationError, TestError } from './errors.ts';
-import { isPlainObject } from './options.ts';
-import type { LaunchArgumentValue, ResolvedLaunchArguments } from '../types.ts';
+/**
+ * A desktop target's `app.launchArguments`: the shape check at config load,
+ * and the object form spelled as macOS user defaults.
+ */
+
+import type { LaunchArgumentValue } from '@e2e-dev/core';
+import { ConfigurationError } from '@e2e-dev/core/engine';
+
+/** Launch arguments after the shape check: a list of strings, or the object form with its `undefined` entries gone. */
+export type ResolvedLaunchArguments = readonly string[] | Readonly<Record<string, LaunchArgumentValue>>;
 
 /** What an old-style plist string may hold unquoted. `NSUserDefaults` reads a bare value that starts with `-` as the next argument's name. */
 const PLIST_UNQUOTED = /^[A-Za-z0-9_$/:.][A-Za-z0-9_$/:.-]*$/;
@@ -19,45 +26,43 @@ const LAUNCH_ARGUMENTS_SHAPE = 'an array of strings or an object of argument nam
  * `NSSplitView Subview Frames Main` does: every engine sends it as one
  * process argument. A space at either end, or any other whitespace, is a
  * typo the app would never read. An `undefined` value, read from the
- * environment, is the entry left out. `code` picks the error: a target's
- * config fails with `INVALID_CONFIG`, a test's own launch with
- * `INVALID_ARGUMENT`.
+ * environment, is the entry left out. A malformed one fails with `INVALID_CONFIG`.
  */
-export function checkLaunchArguments(label: string, declared: unknown, code: 'INVALID_CONFIG' | 'INVALID_ARGUMENT' = 'INVALID_CONFIG'): ResolvedLaunchArguments | undefined {
+export function checkLaunchArguments(label: string, declared: unknown): ResolvedLaunchArguments | undefined {
   if (declared === undefined) return undefined;
   if (Array.isArray(declared)) {
     const index = declared.findIndex((argument) => typeof argument !== 'string');
     if (index !== -1) {
-      fail(code, `${label} must be ${LAUNCH_ARGUMENTS_SHAPE}; item ${index} is ${describe(declared[index])}`);
+      fail(`${label} must be ${LAUNCH_ARGUMENTS_SHAPE}; item ${index} is ${describe(declared[index])}`);
     }
     const nul = declared.findIndex((argument: string) => argument.includes('\u0000'));
-    if (nul !== -1) fail(code, `${label} item ${nul} holds a NUL character`);
+    if (nul !== -1) fail(`${label} item ${nul} holds a NUL character`);
     return declared as readonly string[];
   }
 
   if (!isPlainObject(declared)) {
-    fail(code, `${label} must be ${LAUNCH_ARGUMENTS_SHAPE}, got ${describe(declared)}`);
+    fail(`${label} must be ${LAUNCH_ARGUMENTS_SHAPE}, got ${describe(declared)}`);
   }
   const entries: [string, LaunchArgumentValue][] = [];
   for (const [name, value] of Object.entries(declared)) {
     if (value === undefined) continue;
-    if (name === '') fail(code, `${label} has an empty argument name`);
+    if (name === '') fail(`${label} has an empty argument name`);
     if (CONTROL_OR_NON_SPACE_WHITESPACE.test(name)) {
-      fail(code, `${label} argument name ${JSON.stringify(name)} must have no control characters and no whitespace other than a space`);
+      fail(`${label} argument name ${JSON.stringify(name)} must have no control characters and no whitespace other than a space`);
     }
     if (name !== name.trim()) {
-      fail(code, `${label} argument name ${JSON.stringify(name)} must not start or end with a space`);
+      fail(`${label} argument name ${JSON.stringify(name)} must not start or end with a space`);
     }
     if (name.startsWith('-')) {
-      fail(code, `${label} argument name ${JSON.stringify(name)} starts with a dash; remove the dash, the engine adds it`);
+      fail(`${label} argument name ${JSON.stringify(name)} starts with a dash; remove the dash, the engine adds it`);
     }
     if (Array.isArray(value)) {
       const index = value.findIndex((item) => typeof item !== 'string');
-      if (index !== -1) fail(code, `${label}.${name} must be a string, number, boolean, or array of strings; item ${index} is ${describe(value[index])}`);
+      if (index !== -1) fail(`${label}.${name} must be a string, number, boolean, or array of strings; item ${index} is ${describe(value[index])}`);
     } else if (!isLaunchArgumentScalar(value)) {
-      fail(code, `${label}.${name} must be a string, number, boolean, or array of strings, got ${describe(value)}`);
+      fail(`${label}.${name} must be a string, number, boolean, or array of strings, got ${describe(value)}`);
     }
-    if (holdsNul(value)) fail(code, `${label}.${name} holds a NUL character`);
+    if (holdsNul(value)) fail(`${label}.${name} holds a NUL character`);
     entries.push([name, value]);
   }
   return Object.fromEntries(entries);
@@ -111,6 +116,13 @@ function describe(value: unknown): string {
   return `a ${typeof value}`;
 }
 
-function fail(code: 'INVALID_CONFIG' | 'INVALID_ARGUMENT', message: string): never {
-  throw code === 'INVALID_CONFIG' ? new ConfigurationError(code, message) : new TestError(code, message);
+/** True for a plain object (null-prototype or Object.prototype), false for arrays and class instances. */
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== 'object' || value === null) return false;
+  const prototype: unknown = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+function fail(message: string): never {
+  throw new ConfigurationError('INVALID_CONFIG', message);
 }

@@ -1,6 +1,6 @@
 /** Compile-time assertions for the handle `desktop()` returns. */
 import { launch, type WindowScreen } from '@e2e-dev/core';
-import { test as e2eTest, type E2EConfig } from 'e2e';
+import { createTest, defineConfig, test as e2eTest, type E2EConfig } from 'e2e';
 import { desktop, test, type Desktop, type DesktopFixtures } from '../../src/index.ts';
 
 void (desktop().platform satisfies 'macos' | 'windows' | undefined);
@@ -49,3 +49,11 @@ e2eTest.extend<{}, {}, typeof config>()('reads the windows', async ({ context, s
 test.beforeAll(({ context }) => void context);
 // @ts-expect-error context is a test fixture: a suite hook does not get it
 e2eTest.extend<{}, {}, typeof config>().beforeAll(({ context }) => void context);
+
+// createTest keeps desktop's context without create().
+const createdDesktopTest = createTest(defineConfig({ targets: [{ engine: desktop(), app: { bundleId: 'com.apple.TextEdit' } }] }));
+createdDesktopTest('omits create() on desktop context', async ({ context }) => {
+  await context.closeApp();
+  // @ts-expect-error a desktop worker serves one context at a time, so its context has no create().
+  await context.create({ name: 'second' });
+});

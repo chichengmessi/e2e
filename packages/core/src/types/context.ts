@@ -43,14 +43,9 @@ export interface ContextStorage {
 /** What `context.create()` takes. */
 export interface ContextOptions {
   /**
-   * What a context opened inside a test is called in the test's report:
-   * its steps and its video. 1 through 64 ASCII letters, numbers, "_",
-   * "-", or "."; never `default`, `video`, or `launch-<n>`. Left out, it is
-   * the first `context-<n>` no other context of the test took, counted apart
-   * from `launch()`'s, so a `create()` added before a `launch()` leaves that
-   * one's name as it was.
-   * Two contexts open at once in one test may not share a name, whichever
-   * `create()` made them. It also scopes replay recordings, including outside a test.
+   * What scopes the context's replay recordings: 1 through 64 ASCII
+   * letters, numbers, "_", "-", or "."; never `default` or `video`. Left
+   * out, the context shares the first context's recordings.
    */
   readonly name?: string | undefined;
   /** Storage `context.storage.get()` read on a context of the same engine and app, restored into the new context. */

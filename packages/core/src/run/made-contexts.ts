@@ -1,17 +1,16 @@
 /**
  * The contexts a test makes beside its own with `context.create()`: each a
  * second host of the test's target, with one session on a handle the test's
- * own engine worker opens beside the test's (`EngineWorker.open`). It joins the attempt the way a
- * `launch()` session does (`guest-steps.ts`): its steps are in the test's
- * record under its name, its video and screenshots among the test's
- * artifacts, and it closes with the test. Unlike one, it is built from the
- * attempt's own environment, so its `agent` is the test's, with a replay
- * cache keyed by the context's key (`ContextNames.take`).
+ * own engine worker opens beside the test's (`EngineWorker.open`). It joins
+ * the attempt (`guest-steps.ts`): its steps are in the test's record under
+ * its name, its video and screenshots among the test's artifacts, and it
+ * closes with the test. It is built from the attempt's own environment, so
+ * its `agent` is the test's, with a replay cache keyed by the context's key
+ * (`ContextNames.take`).
  */
 
 import type { AgentCacheContext } from '../cache/context.ts';
 import type { ResolvedConfig, ResolvedTarget } from '../config/resolve.ts';
-import { ownedGuest, type OwnedGuest } from '../core/internals.ts';
 import { ConfigurationError, E2EError, InfrastructureError, TestError, withHint } from '../internal/errors.ts';
 import { rejectUnknownOptions } from '../internal/options.ts';
 import type { TestContext, TestContextOptions } from '../types.ts';
@@ -20,8 +19,10 @@ import { restoredStorage } from './storage-blob.ts';
 import { isLaunchedContext, type ContextMaker } from './context.ts';
 import { WorkerEngine, type RestoredState } from './worker-engine.ts';
 import type { AttemptEnvironment } from './fixtures.ts';
-import type { AttemptGuests, ContextNameRegistry, NamedContext } from './guest-steps.ts';
-import { closeGuestSession, closeHost, openWithOutput, throwClosingErrors, type HostOutput } from './host-lifecycle.ts';
+import type { AttemptGuests, GuestSession, GuestSteps, MadeGuest } from './guest-steps.ts';
+import { closeGuestSession, closeHost, openWithOutput, throwClosingErrors, type ClosingHandoff, type HostOutput } from './host-lifecycle.ts';
+import type { SessionDownload, SessionRecording, SessionRecordingLink, SessionScreenshot } from './records.ts';
+import type { StepProgress, StepRecord } from './steps.ts';
 import { openSingleAttempt, type SingleAttempt, type StandaloneHostOptions } from './standalone.ts';
 
 /** What the attempt a test runs in gives the contexts the test makes. */
@@ -47,12 +48,16 @@ export interface ContextHosting {
 
 const OFF = { mode: 'off', source: 'default' } as const;
 
-/**
- * The names of the contexts one test made, whether through the test's own
- * `context.create()` or `create()` on a context `launch()` returned: both
- * name files beside each other, on a disk that may not tell case apart.
- */
-export class ContextNames implements ContextNameRegistry {
+/** A name a test's context took for as long as it is open, with the key its files are named after. */
+export interface NamedContext extends MadeGuest {
+  /** Frees the name once the context closed: the next context of that name opens under a key of its own. */
+  release(): void;
+  /** Frees the name and its key, for a context that never opened: the next of its name takes that key, so a retry keeps its recordings' keys from run to run. */
+  giveBack(): void;
+}
+
+/** The names of the contexts one test made: their files sit beside each other, on a disk that may not tell case apart. */
+export class ContextNames {
   /** The names of the contexts open or opening, in lower case. */
   private readonly open = new Set<string>();
   /** How many contexts the test made under each name, in lower case. */
@@ -66,17 +71,6 @@ export class ContextNames implements ContextNameRegistry {
    * from the first in each. `~` is in no name, so no key is another's.
    */
   take(name: string): NamedContext {
-    return this.hold(name);
-  }
-
-  /** Takes the first `context-<n>` no context of the test is open under or made before, so a name the test gave one is skipped. */
-  takeUnnamed(): NamedContext {
-    let count = 1;
-    while (this.open.has(`context-${count}`) || (this.made.get(`context-${count}`) ?? 0) > 0) count += 1;
-    return this.hold(`context-${count}`);
-  }
-
-  private hold(name: string): NamedContext {
     const lower = name.toLowerCase();
     if (this.open.has(lower)) {
       throw new TestError('INVALID_ARGUMENT', `context.create() already made a context named "${name}" in this test, and it is still open (case does not tell two names apart): give this one another name, or close that one first`);
@@ -106,8 +100,86 @@ export class ContextNames implements ContextNameRegistry {
   }
 }
 
+/** A context's part in the test that made it: the seat it holds in the attempt, and where its steps and files go once the test takes it. */
+interface OwnedGuest extends ClosingHandoff {
+  /** Whether the context records a video for the test. */
+  readonly recordsVideo: boolean;
+  /** Aborts when the test gives the context up while it opens. */
+  readonly signal: AbortSignal;
+  /** Whether the test took the open session (`attach`). */
+  readonly attached: boolean;
+  /** Takes the error the opening failed with: told already when the test gave the context up, else the caller's to meet, and the test's seat is given back. */
+  failed(error: unknown): void;
+  /**
+   * Hands the opening to the attempt to wait out (`GuestSeat.wait`), and
+   * returns the caller's promise of it. A fork: the attempt's handler on the
+   * opening marks that promise handled, and an opening the caller never
+   * awaits must still reject as one nobody handled, which fails its test.
+   */
+  opening<T>(work: Promise<T>): Promise<T>;
+  /** Hands over the open session. False when the test gave the context up meanwhile: it is the caller's to close. */
+  attach(session: GuestSession): boolean;
+  readonly mirror: (progress: StepProgress, record: StepRecord) => void;
+  readonly screenshot: (capture: SessionScreenshot) => void;
+  readonly recording: (capture: SessionRecording) => void;
+  readonly recordingLink: (link: SessionRecordingLink) => void;
+  readonly download: (capture: SessionDownload) => void;
+  /** See `GuestSteps.verified`. Nothing before the session is attached. */
+  verified(index: number): void;
+  /** See `GuestSteps.placed`. Undefined before the session is attached. */
+  placed(index: number): number | undefined;
+}
+
+/** Seats the context `made` in the attempt `guests` offers, before anything of it is awaited. */
+function ownedGuest(guests: AttemptGuests, made: MadeGuest): OwnedGuest {
+  const seat = guests.session(made);
+  let steps: GuestSteps | undefined;
+  /** The screenshots, recordings, and downloads the context's steps are still handing on, which its close waits out. */
+  const pending = new Set<Promise<void>>();
+  const track = (work: Promise<void> | undefined): void => {
+    if (work === undefined) return;
+    pending.add(work);
+    void work.finally(() => pending.delete(work));
+  };
+  return {
+    recordsVideo: guests.video,
+    signal: seat.signal,
+    failed: (error) => {
+      if (seat.signal.aborted) guests.gaveUp(error);
+      // The caller meets this rejection, so nothing of the opening is left running in the test.
+      else seat.release();
+    },
+    opening: (work) => {
+      seat.wait(work);
+      return work.then((opened) => opened);
+    },
+    mirror: (progress, record) => steps?.progress(progress, record),
+    attach: (session) => {
+      steps = seat.take(session);
+      return steps !== undefined;
+    },
+    get attached() {
+      return steps !== undefined;
+    },
+    screenshot: (capture) => track(steps?.screenshot(capture)),
+    recording: (capture) => track(steps?.recording(capture)),
+    recordingLink: (link) => track(steps?.recordingLink(link)),
+    download: (capture) => track(steps?.download(capture)),
+    settleScreenshots: async () => {
+      while (pending.size > 0) await Promise.all(pending);
+    },
+    videos: async (recordings) => {
+      for (const recording of recordings) await steps?.video(recording);
+    },
+    verified: (index) => steps?.verified(index),
+    placed: (index) => steps?.placed(index),
+  };
+}
+
 /** The contexts of one attempt: none for most tests. */
 export class MadeContexts implements ContextMaker {
+  private readonly names = new ContextNames();
+
   /** `environment` is the one the test's own fixtures are built from, without its owner, which holds this. */
   constructor(private readonly environment: Omit<AttemptEnvironment, 'contextOwner'>, private readonly hosting: ContextHosting) {}
 
@@ -117,7 +189,7 @@ export class MadeContexts implements ContextMaker {
     try {
       checked = this.checkOptions(options);
       // Taken before anything is awaited, so a second create() of the same name is refused however long this one takes.
-      made = this.hosting.guests.names.take(checked.name);
+      made = this.names.take(checked.name);
     } catch (cause) {
       return Promise.reject(cause);
     }
@@ -171,8 +243,10 @@ export class MadeContexts implements ContextMaker {
       // Only what the test's record lists goes to the artifact store: the copies the attempt takes of the context's video and screenshots.
       const config: ResolvedConfig = { ...environment.config, output: output.dir, artifactStore: undefined };
       const notice = hosting.notice?.bind(hosting);
+      let released = false;
       const held: (() => void)[] = [];
       const release = (): void => {
+        released = true;
         for (const each of held.splice(0)) each();
       };
       const hostOptions: StandaloneHostOptions = {
@@ -180,7 +254,8 @@ export class MadeContexts implements ContextMaker {
         config, target, env: {}, headed: hosting.headed,
         signal: signal === undefined ? guest.signal : AbortSignal.any([guest.signal, signal]),
         services: environment.services,
-        holdSecrets: (each) => held.push(each),
+        // A secret the context comes to know after the attempt released its others is withdrawn at once, not leaked into later tests.
+        holdSecrets: (each) => (released ? each() : void held.push(each)),
         ...(environment.debug === undefined ? {} : { debug: environment.debug }),
         ...(notice === undefined ? {} : { notice: (_target: string, message: string) => notice(`context "${name}": ${message}`) }),
       };
