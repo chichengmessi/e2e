@@ -3,6 +3,7 @@
 import { fork, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { totalmem } from 'node:os';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { debuglog } from 'node:util';
 import { onBun } from '../../internal/runtime.ts';
@@ -46,7 +47,7 @@ function forkWorker(cwd: string, env: NodeJS.ProcessEnv): ChildProcess | undefin
   });
 }
 
-let standby: { child: ChildProcess; env: NodeJS.ProcessEnv } | undefined;
+let standby: { child: ChildProcess; cwd: string; env: NodeJS.ProcessEnv } | undefined;
 
 /**
  * True when `NODE_OPTIONS` passes a preload, loader, inspector, or env-file
@@ -80,22 +81,33 @@ function hasCwdSensitiveNodeOption(raw: string | undefined): boolean {
   return false;
 }
 
+/** True when `NODE_EXTRA_CA_CERTS` names a relative path, which Node resolves against the worker's startup cwd. */
+function hasRelativeExtraCaCerts(value: string | undefined): boolean {
+  return value !== undefined && value !== '' && !path.isAbsolute(value);
+}
+
 /** Start one unreferenced child. A failed speculative fork leaves the normal spawn path available. */
 export function prewarmWorker(): void {
   if (standby !== undefined || onBun) return;
-  // Node can print the environment before redaction starts. User preloads may also depend on the project's cwd.
-  if (debuglog('child_process').enabled || process.env.NODE_DEBUG || hasCwdSensitiveNodeOption(process.env.NODE_OPTIONS)) return;
+  // Node can print the environment before redaction starts. User preloads and relative CA paths also depend on the project's cwd.
+  if (
+    debuglog('child_process').enabled ||
+    process.env.NODE_DEBUG ||
+    hasCwdSensitiveNodeOption(process.env.NODE_OPTIONS) ||
+    hasRelativeExtraCaCerts(process.env.NODE_EXTRA_CA_CERTS)
+  ) return;
+  const cwd = path.resolve(process.cwd());
   const env = { ...process.env };
   let child: ChildProcess | undefined;
   try {
-    child = forkWorker(process.cwd(), env);
+    child = forkWorker(cwd, env);
   } catch {
     return;
   }
   if (child === undefined) return;
   child.unref();
   child.channel?.unref();
-  standby = { child, env };
+  standby = { child, cwd, env };
   const forget = (): void => {
     if (standby?.child === child) standby = undefined;
   };
@@ -103,12 +115,17 @@ export function prewarmWorker(): void {
   child.on('error', forget);
 }
 
-/** A config or CLI flag may have changed the environment since the standby worker started. */
+/** A config or CLI flag may have changed the project root or environment since the standby worker started. */
 export function acquireWorker(cwd: string, env: NodeJS.ProcessEnv): ChildProcess | undefined {
   const warm = standby;
   if (warm !== undefined) {
     const keys = Object.keys(env);
-    if (warm.child.connected && keys.length === Object.keys(warm.env).length && keys.every((key) => warm.env[key] === env[key])) {
+    if (
+      warm.child.connected &&
+      warm.cwd === path.resolve(cwd) &&
+      keys.length === Object.keys(warm.env).length &&
+      keys.every((key) => warm.env[key] === env[key])
+    ) {
       standby = undefined;
       warm.child.ref();
       warm.child.channel?.ref();

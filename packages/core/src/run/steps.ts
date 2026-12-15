@@ -1067,10 +1067,12 @@ export class StepRecorder {
         record.metrics ??= {
           modelCalls: record.events.filter((item) => item.kind === 'model').length,
           actionSteps: 0,
-          observationBytes: record.events.reduce(
-            (max, item) => (item.kind === 'observation' && item.bytes !== undefined ? Math.max(max, item.bytes) : max),
-            0,
-          ),
+          observationBytes: record.visionOnly === true
+            ? 0
+            : record.events.reduce(
+              (max, item) => (item.kind === 'observation' && item.bytes !== undefined ? Math.max(max, item.bytes) : max),
+              0,
+            ),
           contextBytes: 0,
           ledgerBytes: 0,
         };

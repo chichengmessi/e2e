@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -20,6 +20,13 @@ describe('detectGit', () => {
       const nested = mkdtempSync(path.join(repo, 'package-'));
       writeFileSync(path.join(nested, 'untracked.txt'), 'ignored\n');
       expect(await detectGit(nested, {})).toEqual({ commit, branch: 'feature', dirty: false });
+      const alias = path.join(outside, `link-${path.basename(repo)}`);
+      symlinkSync(nested, alias, 'dir');
+      try {
+        expect(await detectGit(alias, {})).toEqual({ commit, branch: 'feature', dirty: false });
+      } finally {
+        rmSync(alias, { force: true });
+      }
       writeFileSync(path.join(repo, 'file.txt'), 'two\n');
       expect(await detectGit(repo, {})).toEqual({ commit, branch: 'feature', dirty: true });
       runGit(repo, 'switch', '--quiet', '--detach');

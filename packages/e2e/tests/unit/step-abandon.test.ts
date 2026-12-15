@@ -148,4 +148,24 @@ describe('StepRecorder.abandonRunning', () => {
     pending.open();
     await call;
   });
+
+  it('keeps observationBytes at zero on an abandoned vision-only agent step', async () => {
+    const { steps } = recorder();
+    const pending = gate();
+    const call = steps.run('agent', 'agent.assert', 'banner is visible', async () => {
+      steps.recordEvent({ kind: 'observation', startedAt: new Date().toISOString(), durationMs: 5, status: 'passed', bytes: 420 });
+      steps.attachAgentDetails({ visionOnly: true });
+      await pending.promise;
+    });
+    expect(steps.abandonRunning()?.code).toBe('STEP_NOT_AWAITED');
+    expect(steps.all()[0]?.metrics).toEqual({
+      modelCalls: 0,
+      actionSteps: 0,
+      observationBytes: 0,
+      contextBytes: 0,
+      ledgerBytes: 0,
+    });
+    pending.open();
+    await call;
+  });
 });

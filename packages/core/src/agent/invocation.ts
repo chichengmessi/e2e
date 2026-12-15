@@ -261,7 +261,9 @@ export class Invocation {
       observationDetail,
     );
     // Bytes the request carried, so a withheld tree reads as the zero it is.
-    if (!this.treeWithheld) {
+    if (this.treeWithheld) {
+      this.runtime.steps.attachAgentDetails({ visionOnly: true });
+    } else {
       this.metrics.observationBytes = Math.max(this.metrics.observationBytes, observation.bytes);
     }
     this.observationRevision = observation.revision;

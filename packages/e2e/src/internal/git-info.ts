@@ -6,7 +6,7 @@
  * git falls back to what CI tells the process. Nothing here fails a run.
  */
 
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { COMMIT_HASH, git } from './git.ts';
 
@@ -23,6 +23,11 @@ export interface GitInfo {
 function maybeInGitRepo(projectRoot: string, env: NodeJS.ProcessEnv): boolean {
   if (env['GIT_DIR'] !== undefined || env['GIT_WORK_TREE'] !== undefined) return true;
   let dir = path.resolve(projectRoot);
+  try {
+    dir = realpathSync(dir);
+  } catch {
+    // Keep the lexical path when the directory cannot be resolved.
+  }
   for (;;) {
     if (existsSync(path.join(dir, '.git'))) return true;
     const parent = path.dirname(dir);
