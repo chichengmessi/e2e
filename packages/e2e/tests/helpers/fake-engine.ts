@@ -176,10 +176,10 @@ export interface FakeEngineBehavior {
   keyboard?: boolean | 'dismissible';
   /**
    * Declares `screens`, tabs or windows each addressable on its own, shared
-   * by every handle: one titled `Main` to start with. Opt into opening tabs
-   * and reading URLs independently.
+   * by every handle: one titled `Main` to start with. `open` declares
+   * `screens.open` too.
    */
-  screens?: { readonly open?: boolean; readonly url?: (call: EngineCall) => Promise<string> };
+  screens?: { readonly open?: boolean };
   /** What the engine adds to `context` and to each `screen` (`EngineSessionHandle.extend`), given the list its members record calls into. */
   extend?(calls: string[]): (handle: FakeHandle, step: EngineStepFactory) => EngineExtension;
   /** Captures the whole page on `fullPage` observations and screenshots; without it such a capture is `UNSUPPORTED_CAPABILITY`, as an engine that captures the viewport only throws. */
@@ -523,7 +523,7 @@ export function createFakeEngine(behavior: FakeEngineBehavior = {}): FakeEngineH
               calls.push({ kind: 'performAt', handle: index, point, action });
             },
           }),
-      ...(screens === undefined ? {} : { screens: { ...screens.hooksFor(handle), ...(behavior.screens?.url && { url: behavior.screens.url }) } }),
+      ...(screens === undefined ? {} : { screens: screens.hooksFor(handle) }),
       ...(behavior.keyboard === true || behavior.keyboard === 'dismissible'
         ? {
             keyboard: {

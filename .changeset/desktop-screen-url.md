@@ -1,6 +1,5 @@
 ---
-'@e2e-dev/core': patch
-'e2e': patch
+'@e2e-dev/desktop': patch
 ---
 
-Fix `context.screens({ url })` and `context.waitForScreen({ url })` matching window labels as URLs. URL filters now match only on engines that provide `screen.url()`.
+Fix `context.screens({ url })` and `context.waitForScreen({ url })` matching desktop windows by their app name or window title.
