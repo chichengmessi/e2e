@@ -177,7 +177,9 @@ describe('context.screens', () => {
   });
 
   it('filters by url, with the title when both are given, and matches no screen that has no URL', async () => {
-    const { context, windows } = await windowed();
+    const { context, windows } = await windowed({
+      screens: { url: async () => { throw new Error('match the listed URLs without reading each tab'); } },
+    });
     windows.add('Receipt');
     windows.add('Receipt');
     const [, receipt, second] = await context.screens();
@@ -186,6 +188,7 @@ describe('context.screens', () => {
     expect(await context.screens({ url: 'https://shop.test/receipt/2' })).toEqual([second]);
     expect(await context.screens({ url: /\/receipt\// })).toEqual([receipt, second]);
     expect(await context.screens({ title: 'Receipt', url: /1$/ })).toEqual([receipt]);
+    expect(await context.waitForScreen({ url: /2$/ })).toBe(second);
     expect(await context.screens({ title: 'Main', url: /receipt/ })).toEqual([]);
     expect(await failure(() => context.screens({ url: 5 } as never))).toMatchObject({ code: 'INVALID_ARGUMENT' });
   });

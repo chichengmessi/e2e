@@ -165,10 +165,6 @@ function matchesText(text: string | undefined, wanted: string | RegExp | undefin
   return typeof wanted === 'string' ? text === wanted : testPattern(wanted.source, wanted.flags, text);
 }
 
-function matches(screen: EngineScreen, match: ScreenMatcher | undefined): boolean {
-  return matchesText(screen.title, match?.title) && matchesText(screen.location, match?.url);
-}
-
 function checkMatcher(api: string, match: ScreenMatcher | undefined): void {
   rejectUnknownOptions(api, match, MATCHED);
   for (const name of MATCHED) {
@@ -265,6 +261,11 @@ function screensMembers(parts: ContextParts): Partial<WindowScreens<WindowScreen
   const { base } = parts;
   const { engine, steps } = base;
   const { windows } = engine.session;
+
+  const { hasUrl } = windows;
+  /** A listed location can be a window label. Treat it as a URL only where screen.url() exists. */
+  const matches = (screen: EngineScreen, match: ScreenMatcher | undefined): boolean =>
+    matchesText(screen.title, match?.title) && matchesText(hasUrl ? screen.location : undefined, match?.url);
 
   // One object per screen for the whole attempt, so a test can compare the screens two calls gave.
   const held = new Map<string, WindowScreen>();

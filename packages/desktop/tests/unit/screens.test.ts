@@ -433,6 +433,20 @@ describe('DesktopSurface: screens', () => {
 });
 
 describe('desktop screens', () => {
+  it('finds a window by title but never matches its display location as a URL', async () => {
+    const driver = fakeDriver(scriptedApp([MAIN]).scenario);
+    const engine = defineDesktop(resolveOptions({ settle: false }), 'macos', () => driver);
+    await using context = await launch(engine, { app: { bundleId: 'dev.e2e.spike.form' } });
+    await context.app.open();
+    const main = await context.waitForScreen({ title: 'Main' });
+    expect(await context.screens({ title: /^Main$/ })).toEqual([main]);
+    expect(await context.screens({ url: /.*/ })).toEqual([]);
+    await expect(context.waitForScreen({ title: 'Main', url: 'SpikeForm › Main' }, { timeout: 100 })).rejects.toMatchObject({
+      code: 'ACTION_FAILED',
+      message: expect.stringContaining('open: "Main"'),
+    });
+  });
+
   it('returns the same screen by trigger, list and title without switching the active window', async () => {
     const { app, scenario } = scriptedApp([MAIN]);
     const driver = fakeDriver(scenario);
