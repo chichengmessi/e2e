@@ -105,6 +105,32 @@ const executor = decisionExecutor({
 
 </Accordion>
 
+<Accordion title="Use Nace Drex">
+
+[Drex](https://console.nace.ai/docs/integrations/ai-sdk-typesafe) from Nace
+serves the TypeSafe API, so `@ai-sdk/typesafe-ai` reaches it with a
+different base URL. It takes the [vision](#vision) screenshot too. Create a
+key in the [Nace console](https://console.nace.ai) and set `NACE_API_KEY`.
+
+```ts title="e2e.config.ts"
+import { createTypeSafeAi } from '@ai-sdk/typesafe-ai';
+
+const drex = createTypeSafeAi({
+  baseURL: 'https://console.nace.ai/v1',
+  apiKey: process.env.NACE_API_KEY,
+  // Optional: tells Nace the calls come from e2e. It doesn't change answers.
+  headers: { 'X-Nace-Client': 'e2e-nace/1' },
+});
+
+const executor = decisionExecutor({
+  model: drex.decisionModel('drex-latest'),
+  textModel: openrouter('inception/mercury-2.5'),
+  vision: true,
+});
+```
+
+</Accordion>
+
 ## What the model can do
 
 Each turn offers the operations the engine supports on the elements of the
