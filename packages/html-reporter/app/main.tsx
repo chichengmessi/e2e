@@ -2,7 +2,7 @@ import { StrictMode, useMemo, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { buildModel, isStatusFilter, readPayload, selectedTarget, type ReportModel } from './data.ts';
 import { ListView } from './list.tsx';
-import { useRoute } from './route.ts';
+import { bindRouteListeners, useRoute } from './route.ts';
 import { TestView } from './test.tsx';
 import { ThemeSwitch } from './theme.tsx';
 import { Logo } from './ui.tsx';
@@ -44,6 +44,8 @@ try {
 } catch {
   // Storage can be off in sandboxed frames or private windows.
 }
+
+bindRouteListeners();
 
 const payload = readPayload();
 const root = document.getElementById('root');

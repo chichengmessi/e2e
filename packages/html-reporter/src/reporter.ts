@@ -16,8 +16,9 @@ export interface HtmlReporterOptions {
    * What the page does with screenshots, videos, and other files:
    * - `'link'` (default): links them from the results directory, so keep the
    *   output directory together when you move or upload it.
-   * - `'screenshots'`: embeds screenshots only, skipping videos, downloads,
-   *   and app logs so the single file stays compact.
+   * - `'screenshots'`: embeds screenshot files only, skipping video, download,
+   *   and log artifact files so the single file stays compact (redacted
+   *   `appLog` entries in the report document remain visible).
    * - `'embed'`: copies every eligible file into the page, so the one file is
    *   the whole report. Device videos make it large: tens of megabytes per minute.
    * - `'none'`: leaves them out; the page shows text only.
@@ -28,8 +29,9 @@ export interface HtmlReporterOptions {
 export interface HtmlReportOptions {
   /**
    * What the rendered HTML holds for screenshots, videos, and other files:
-   * - `'screenshots'` (default): embeds screenshots only, skipping videos,
-   *   downloads, and app logs so the single file stays compact.
+   * - `'screenshots'` (default): embeds screenshot files only, skipping video,
+   *   download, and log artifact files so the single file stays compact
+   *   (redacted `appLog` entries in the report document remain visible).
    * - `'embed'`: embeds every eligible file, including videos.
    * - `'none'`: leaves media out for a text-only page.
    */
@@ -89,7 +91,8 @@ export function htmlReporter(options: HtmlReporterOptions = {}): Reporter {
  * ```
  *
  * Defaults to `media: 'screenshots'` so the single HTML document carries
- * failure screenshots without inlining large videos or unredacted app logs.
+ * failure screenshots without inlining video, download, or log artifact files
+ * (redacted `appLog` entries in the report document remain visible).
  */
 export function htmlReport(options: HtmlReportOptions = {}): HtmlReportRenderer {
   const mode = options.media ?? 'screenshots';
@@ -165,7 +168,7 @@ const INERT_IMAGE_TYPE = /^image\/(?:png|jpeg|webp|gif)$/u;
 /**
  * Every eligible artifact file the report names, read into a `data:` URL keyed
  * by its report path. When `screenshotsOnly` is true, only screenshot images
- * are embedded so videos, downloads, and unredacted app logs stay out. A path
+ * are embedded so video, download, and log artifact files stay out. A path
  * that leaves the results directory is never read, and a file that is gone
  * (deleted by `video: 'retain-on-failure'`, say) is left out, so the page
  * shows it as missing. So is a download the runner could not scan for secrets

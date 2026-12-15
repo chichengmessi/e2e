@@ -182,10 +182,11 @@ export default {
 ```
 
 `htmlReport()` renders the page in memory (no disk file needed) and defaults
-to `media: 'screenshots'`, embedding failure screenshots while leaving out
-videos, downloads, and app logs. You can still keep `htmlReporter()` in
-`reporters` with its default linked media if you also want `.e2e/report.html`
-and videos in a workflow artifact.
+to `media: 'screenshots'`, embedding screenshot files while skipping video,
+download, and log artifact files (redacted `appLog` entries recorded in the
+report document still appear in the App log panel). You can still keep
+`htmlReporter()` in `reporters` with its default linked media if you also want
+`.e2e/report.html` and videos in a workflow artifact.
 
 - **Built-in Markdown artifact:** pass `artifact: 'markdown'` to publish the
   same Markdown summary as a `generic` pull request artifact.
@@ -197,7 +198,8 @@ and videos in a workflow artifact.
   or `htmlReport({ name: 'Checkout E2E' })`. Without an explicit name, the
   reporter names HTML artifacts `e2e report` (and Markdown `e2e summary`),
   appending `key` or the Actions job name so matrix jobs and multi-job
-  workflows stay apart.
+  workflows stay apart. Jobs that share the same `key` also share an artifact
+  name, so set a distinct `artifact.name` per job if you want separate reports.
 - **Artifact without a comment:** set `comment: false` alongside `artifact`.
 - **Independent failures:** the comment and artifact run independently, so an
   error on one never hides the other's summary row.

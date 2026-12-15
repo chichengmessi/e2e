@@ -277,7 +277,9 @@ const reporter = github({ key: 'chromium', artifact: htmlReport() });
     spaces, periods, hyphens, and underscores, and not all ASCII digits).
   - Default names distinguish HTML (`e2e report`) from Markdown
     (`e2e summary`), separate `e2e explore` runs, and append `key` (or the
-    Actions job name when `key` is unset and the job is not `e2e`).
+    Actions job name when `key` is unset and the job is not `e2e`). Jobs that
+    share the same `key` share an artifact name unless each sets a distinct
+    `artifact.name`.
   - Comment and artifact run independently, so an error in one prints its own
     summary row without hiding the other.
 - It reads the token, the event, and the repository when the run finishes,
@@ -310,7 +312,7 @@ const reporter = htmlReporter({ media: 'screenshots' });
   | `media` | The page | To share it |
   |---|---|---|
   | `'link'` (default) | links them from `<output>/results/` by relative path | keep the output directory together, as one CI artifact |
-  | `'screenshots'` | embeds screenshots only, skipping videos, downloads, and app logs | send the file |
+  | `'screenshots'` | embeds screenshot files only, skipping video, download, and log files (redacted `appLog` entries in the report remain) | send the file |
   | `'embed'` | holds every eligible file, so the one file is the whole report | send the file; device videos make it tens of megabytes per minute |
   | `'none'` | leaves them out and shows text only | send the file |
 

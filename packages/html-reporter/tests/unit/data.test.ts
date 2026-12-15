@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { buildModel, formatDuration, formatTokens, loadWarnings, selectedTarget, statusTabs, stepDepths, timedVideos, videoName, videoPosition, type Artifact, type Step } from '../../app/data.ts';
 import { ListView } from '../../app/list.tsx';
-import { replaceRoute } from '../../app/route.ts';
+import { bindRouteListeners, replaceRoute, useRoute } from '../../app/route.ts';
 import fixture from '../../../e2e/schema/fixtures/report-v1.valid.json' with { type: 'json' };
 
 // The page's own tsconfig checks this file: the model it tests reads the DOM.
@@ -199,9 +199,19 @@ describe('videos of a test that drove a second session', () => {
   });
 });
 
-describe('replaceRoute', () => {
-  it('keeps the search route in memory without mutating location.hash when history.replaceState is blocked', () => {
-    const location = { hash: '#?status=failed' };
+function RouteProbe() {
+  const params = useRoute();
+  return createElement('span', null, params.get('q') ?? '');
+}
+
+describe('sandboxed iframe routing', () => {
+  it.each([
+    ['srcdoc', 'about:srcdoc', 'https://github.com/octo/app/pull/1/artifacts/1'],
+    ['viewscreen', 'https://viewscreen.githubusercontent.com/view/embedded_html?url=client://sandbox', 'https://viewscreen.githubusercontent.com/view/embedded_html?url=client://sandbox'],
+  ])('clears the in-memory search filter when clicking All tests (#) again in %s', (_mode, href, baseURI) => {
+    const winListeners = new Map<string, Set<() => void>>();
+    const docListeners = new Map<string, Set<(event: MouseEvent) => void>>();
+    const location = { href, hash: '#' };
     const fakeWindow = {
       history: {
         replaceState() {
@@ -209,18 +219,81 @@ describe('replaceRoute', () => {
         },
       },
       location,
+      addEventListener(type: string, fn: () => void) {
+        const set = winListeners.get(type) ?? new Set();
+        set.add(fn);
+        winListeners.set(type, set);
+      },
+      removeEventListener(type: string, fn: () => void) {
+        winListeners.get(type)?.delete(fn);
+      },
       dispatchEvent() {
         return true;
       },
     };
+    const fakeDocument = {
+      baseURI,
+      addEventListener(type: string, fn: (event: MouseEvent) => void) {
+        const set = docListeners.get(type) ?? new Set();
+        set.add(fn);
+        docListeners.set(type, set);
+      },
+      removeEventListener(type: string, fn: (event: MouseEvent) => void) {
+        docListeners.get(type)?.delete(fn);
+      },
+    };
+    class FakeElement {
+      private readonly anchorHref: string;
+      constructor(anchorHref: string) {
+        this.anchorHref = anchorHref;
+      }
+      closest(selector: string) {
+        return selector === 'a[href^="#"]' ? this : null;
+      }
+      getAttribute(name: string) {
+        return name === 'href' ? this.anchorHref : null;
+      }
+      hasAttribute() {
+        return false;
+      }
+    }
+
     const originalWindow = globalThis.window;
+    const originalDocument = globalThis.document;
+    const originalElement = globalThis.Element;
     Object.defineProperty(globalThis, 'window', { value: fakeWindow, configurable: true, writable: true });
+    Object.defineProperty(globalThis, 'document', { value: fakeDocument, configurable: true, writable: true });
+    Object.defineProperty(globalThis, 'Element', { value: FakeElement, configurable: true, writable: true });
+    const unbind = bindRouteListeners();
     try {
-      replaceRoute({ status: 'failed', q: 'cart' });
-      // Typing in search inside an opaque-origin iframe must not push history entries via location.hash.
-      expect(location.hash).toBe('#?status=failed');
+      // Search stores the query in memory without mutating location.hash (no history spam).
+      replaceRoute({ q: 'Cart' });
+      expect(location.hash).toBe('#');
+      expect(renderToStaticMarkup(createElement(RouteProbe))).toBe('<span>Cart</span>');
+
+      // Clicking "All tests" (`#`) while location.hash is already `#` fires no hashchange,
+      // yet still clears the in-memory search filter.
+      let prevented = false;
+      const clickEvent = {
+        defaultPrevented: false,
+        button: 0,
+        metaKey: false,
+        ctrlKey: false,
+        shiftKey: false,
+        altKey: false,
+        target: new FakeElement('#'),
+        preventDefault() {
+          prevented = true;
+        },
+      } as unknown as MouseEvent;
+      for (const listener of docListeners.get('click') ?? []) listener(clickEvent);
+      expect(prevented).toBe(_mode === 'srcdoc');
+      expect(renderToStaticMarkup(createElement(RouteProbe))).toBe('<span></span>');
     } finally {
+      unbind();
       Object.defineProperty(globalThis, 'window', { value: originalWindow, configurable: true, writable: true });
+      Object.defineProperty(globalThis, 'document', { value: originalDocument, configurable: true, writable: true });
+      Object.defineProperty(globalThis, 'Element', { value: originalElement, configurable: true, writable: true });
     }
   });
 });

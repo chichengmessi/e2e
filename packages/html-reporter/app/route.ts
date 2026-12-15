@@ -38,27 +38,45 @@ function hashResolvesOutsideDocument(): boolean {
 }
 
 function subscribe(onChange: () => void): () => void {
+  listeners.add(onChange);
+  return () => {
+    listeners.delete(onChange);
+  };
+}
+
+/**
+ * Wires `hashchange` and in-frame `<a href="#...">` click handling so
+ * sandboxed iframes (`srcdoc` and opaque-origin `viewscreen` frames) stay
+ * inside the report and clear the in-memory search filter even when clicking a
+ * link whose hash matches `window.location.hash` (such as "All tests" `#`).
+ */
+export function bindRouteListeners(): () => void {
   const onHashChange = (): void => {
     memoryHash = undefined;
-    onChange();
+    notify();
   };
-  listeners.add(onChange);
-  window.addEventListener('hashchange', onHashChange);
   const intercept = hashResolvesOutsideDocument();
   const onClick = (event: MouseEvent): void => {
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const anchor = event.target instanceof Element ? event.target.closest('a[href^="#"]') : null;
     const href = anchor?.getAttribute('href');
     if (href == null || anchor?.hasAttribute('target')) return;
-    event.preventDefault();
-    memoryHash = undefined;
-    window.location.hash = href;
+    if (intercept) {
+      event.preventDefault();
+      memoryHash = undefined;
+      window.location.hash = href;
+      notify();
+    } else if (memoryHash !== undefined) {
+      // Clicking a link whose href matches the current location.hash does not fire hashchange.
+      memoryHash = undefined;
+      notify();
+    }
   };
-  if (intercept) document.addEventListener('click', onClick);
+  window.addEventListener('hashchange', onHashChange);
+  document.addEventListener('click', onClick);
   return () => {
-    listeners.delete(onChange);
     window.removeEventListener('hashchange', onHashChange);
-    if (intercept) document.removeEventListener('click', onClick);
+    document.removeEventListener('click', onClick);
   };
 }
 
@@ -66,7 +84,7 @@ const readHash = (): string => memoryHash ?? window.location.hash;
 
 /** The hash's query parameters, re-read on every hash change. */
 export function useRoute(): URLSearchParams {
-  return new URLSearchParams(useSyncExternalStore(subscribe, readHash).replace(/^#\??/u, ''));
+  return new URLSearchParams(useSyncExternalStore(subscribe, readHash, readHash).replace(/^#\??/u, ''));
 }
 
 /** The hash link for these parameters, empty values left out. */
