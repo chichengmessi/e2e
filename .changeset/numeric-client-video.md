@@ -2,4 +2,4 @@
 'e2e': patch
 ---
 
-Preserve the main recording by inserting `~` before client names consisting of three or more digits in video filenames. For example, `001` normally records to `video/~001.webm`.
+Fix `launch({ name })` overwriting the main recording when the client name matches a video segment number. Video filenames now include `~` before client names of three or more digits, so `001` normally records to `video/~001.webm`.
