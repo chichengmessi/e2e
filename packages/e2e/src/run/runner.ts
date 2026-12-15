@@ -44,7 +44,6 @@ import { failureLine } from '../report/format.ts';
 import { foldLastRun } from '../report/fold.ts';
 import { writeJsonReport } from '../report/write.ts';
 import { toEventAttempt, toEventResult, type CollectedTestInfo, type RunEventSink, type RunExitCode, type RunStatus, type RunEventFact, type SetupOutcome, type SetupStep } from './events.ts';
-import { allocateAppPorts } from './app-ports.ts';
 import { cleanupErrorsOf, someSkippedAfterFailure, tracedResultIds, type ResultRecord, type RunError, type SerialGroupRecord } from './records.ts';
 import { runUnits, type TargetFailure } from './scheduler.ts';
 import { applyLoadWarning, ranUnstable, startSystemLoadMonitor } from './system-load.ts';
@@ -537,9 +536,6 @@ export async function run(options: RunOptions = {}): Promise<RunOutcome> {
   // actually in force. When config itself failed, the CLI's own value is the
   // best available, and the failure still renders through it.
   //
-  // Free ports for URLs declared with port 0 are chosen here, once: workers
-  // re-resolve the config and get the assignments in their bootstrap.
-  //
   // The config's secrets are known to the process before what its top-level
   // code printed is released, so that output is redacted like any other.
   const processOutput = options.processOutput;
@@ -556,7 +552,7 @@ export async function run(options: RunOptions = {}): Promise<RunOutcome> {
     // Before what the config printed while it loaded is released.
     reserveStdoutFor(config.reporters);
     registerStaticSecrets(config.allSecrets);
-    return allocateAppPorts(config);
+    return config;
   };
   const loaded = await debug
     .time('config.load', () => (processOutput === undefined ? loadConfig() : processOutput.withholdDuring(loadConfig)))
@@ -1268,7 +1264,10 @@ export async function run(options: RunOptions = {}): Promise<RunOutcome> {
             projectRoot: config.projectRoot,
             configDigest: config.configDigest,
             cli,
-            ports: config.ports,
+            runId,
+            artifactsRoot,
+            rerunDir,
+            headed: options.headed ?? false,
             sessionsRoot: layout.sessions,
             sessionKeyBase64: store.exportKeyForWorker(),
             debug: debug.enabled,

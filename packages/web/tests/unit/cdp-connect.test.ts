@@ -42,7 +42,7 @@ describe('web({ connect })', () => {
   it('rejects creation-time credentials, headers, user agent, locale, and time zone with persistent recovery', () => {
     const connect = { cdpEndpoint: () => 'ws://localhost:0', reconnectEndpoint: () => 'ws://localhost:0' };
     expect(() => web({ connect, headers: { 'x-preview': 'synthetic' } })).toThrow(/persistent context/);
-    expect(() => web({ connect }).validate!({ url: 'https://app.test', basicAuth: { username: 'user', password: 'synthetic' } }, {}))
+    expect(() => web({ app: { url: 'https://app.test', basicAuth: { username: 'user', password: 'synthetic' } }, connect }))
       .toThrow(/persistent context; app.basicAuth requires/);
     expect(() => web({ connect, userAgent: 'synthetic playwright' })).toThrow(/persistent context/);
     expect(() => web({ connect, locale: 'de-DE' })).toThrow(/persistent context; locale requires/);

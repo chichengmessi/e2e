@@ -70,10 +70,19 @@ describe('SharedProcesses', { timeout: 30_000 }, () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  /** One config load, as a live session loads it: one target per declaration, named t0, t1, and so on. */
-  const load = (...declared: Pick<Target, 'app'>[]) =>
+  /**
+   * One config load, as a live session loads it: one target per declaration, named t0, t1, and so on.
+   * `page` is the URL the target's engine opens; the command's readiness is probed at `readyUrl`.
+   */
+  const load = (...declared: (Pick<Target, 'command' | 'readyUrl'> & { page: string })[]) =>
     resolveConfig(
-      { targets: declared.map((target, index) => ({ name: `t${index}`, engine: createFakeEngine({ platform: 'kiosk' }).engine, ...target })) } as never,
+      {
+        targets: declared.map(({ page, ...target }, index) => ({
+          name: `t${index}`,
+          engine: createFakeEngine({ platform: 'kiosk', app: { url: page } }).engine,
+          ...target,
+        })),
+      } as never,
       { projectRoot: dir, env: {} },
     );
 
@@ -124,7 +133,7 @@ require('./server.cjs');
 
   it('shares the app command sessions on fresh loads both declare, whatever page each opens', async () => {
     /** A fresh load of one config: t0 opens the app's root, t1 a page of it, on one command. */
-    const config = () => load({ app: { url, command } }, { app: { url: `${url}/m`, command } });
+    const config = () => load({ page: url, readyUrl: url, command }, { page: `${url}/m`, readyUrl: url, command });
     const pool = new SharedProcesses();
     const first = await start(pool, config());
     const second = await start(pool, config(), 't1');
@@ -139,7 +148,7 @@ require('./server.cjs');
   });
 
   it('waits for a process that is stopping before it starts it again', async () => {
-    const config = load({ app: { url, command } });
+    const config = load({ page: url, readyUrl: url, command });
     const pool = new SharedProcesses();
     const first = await start(pool, config);
     const stopping = first.stop(() => undefined);
@@ -157,7 +166,7 @@ const fs = require('node:fs');
 setInterval(() => { if (fs.existsSync('crash')) process.exit(1); }, 10);
 require('./server.cjs');
 `);
-    const config = load({ app: { url, command: { ...command, args: ['crashing.cjs', String(port)] } } });
+    const config = load({ page: url, readyUrl: url, command: { ...command, args: ['crashing.cjs', String(port)] } });
     const pool = new SharedProcesses();
     let reportExit!: (targets: readonly string[]) => void;
     const exited = new Promise<readonly string[]>((resolve) => { reportExit = resolve; });
@@ -185,7 +194,7 @@ const child = spawn(process.execPath, ['server.cjs', process.argv[2]], { stdio: 
 child.unref();
 setInterval(() => { if (fs.existsSync('exit-leader')) process.exit(0); }, 10);
 `);
-    const config = load({ app: { url, command: { ...command, args: ['launcher.cjs', String(port)] } } });
+    const config = load({ page: url, readyUrl: url, command: { ...command, args: ['launcher.cjs', String(port)] } });
     const pool = new SharedProcesses();
     let reportExit!: (targets: readonly string[]) => void;
     const exited = new Promise<readonly string[]>((resolve) => { reportExit = resolve; });
@@ -266,7 +275,7 @@ setInterval(() => { if (fs.existsSync('exit-leader')) process.exit(0); }, 10);
   });
 
   it('keeps starting a shared process when the attempt that began it is aborted while another waits', async () => {
-    const config = load({ app: { url, command } });
+    const config = load({ page: url, readyUrl: url, command });
     const pool = new SharedProcesses();
     const aborted = new AbortController();
     const first = start(pool, config, 't0', aborted.signal);
@@ -282,7 +291,7 @@ setInterval(() => { if (fs.existsSync('exit-leader')) process.exit(0); }, 10);
 
   it('aborts a hung start once every attempt waiting on it gave up, stopping the process it started', async () => {
     // The server answers, but the readiness probe never does: the start hangs with the process up.
-    const config = load({ app: { url, readyUrl: 'http://127.0.0.1:1/', command: { ...command, startupTimeout: 600_000 } } });
+    const config = load({ page: url, readyUrl: 'http://127.0.0.1:1/', command: { ...command, startupTimeout: 600_000 } });
     const pool = new SharedProcesses();
     const cancel = new AbortController();
     const opening = start(pool, config, 't0', cancel.signal);
@@ -306,10 +315,10 @@ setInterval(() => { if (fs.existsSync('exit-leader')) process.exit(0); }, 10);
   it.skipIf(process.platform === 'win32')('waits for a stop already running in the pool when teardown begins', async () => {
     const stoppingFile = path.join(dir, 'stopping');
     const releaseFile = path.join(dir, 'release-stop');
-    const config = load({ app: { url, command: shutdownCommand(`
+    const config = load({ page: url, readyUrl: url, command: shutdownCommand(`
       fs.writeFileSync('stopping', 'started');
       setInterval(() => { if (fs.existsSync('release-stop')) process.exit(0); }, 10);
-    `) } });
+    `) });
     const first = await start(new SharedProcesses(), config);
     const stopping = first.stop(() => undefined);
     let cleaning: Promise<void> | undefined;
@@ -342,14 +351,14 @@ setInterval(() => { if (fs.existsSync('exit-leader')) process.exit(0); }, 10);
         rmSync(evidence, { recursive: true, force: true });
       }
     });
-    const config = load({ app: {
-      url,
+    const config = load({
+      page: url,
       readyUrl: 'http://127.0.0.1:1/',
       command: shutdownCommand(`setTimeout(() => {
         fs.writeFileSync(${JSON.stringify(receipt)}, JSON.stringify({ projectExists: fs.existsSync(${JSON.stringify(dir)}) }));
         process.exit(0);
       }, 100);`),
-    } });
+    });
     void start(new SharedProcesses(), config);
     await expect.poll(serving, PROCESS_POLL).toBe(true);
   });

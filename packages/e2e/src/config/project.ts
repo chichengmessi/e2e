@@ -16,13 +16,12 @@ import type { ArtifactStore, ArtifactsConfig, CacheMode, ModelInstance, PassOpti
 import type { ProjectConfig, RecordingMode } from '../types/project.ts';
 import { resolveSnapshotPathTemplate } from './snapshot-path.ts';
 import { isModelInstance, runLimits } from '@e2e-dev/core/lib/config/agent';
-import { basicAuthPasswords, checkBasicAuthSecrets } from '@e2e-dev/core/lib/config/basic-auth';
 import { isCiMode, resolveAgents, resolveCacheConfig, resolveSecrets, withProjectSecrets, type CacheDirSource, type ResolvedConfig as AutomationConfig } from '@e2e-dev/core/lib/config/resolve';
 import { resolveExpectConfig } from './expect-group.ts';
-import { bindTargets, digestTargets, resolveTargets, type PortAssignments, type ResolvedTarget } from './targets.ts';
+import { digestTargets, resolveTargets, type ResolvedTarget } from './targets.ts';
 
 export { isCiMode, resolveAvailableSecrets, type ResolvedCredential, type ResolvedLimits } from '@e2e-dev/core/lib/config/resolve';
-export type { PortAssignments, ResolvedTarget } from './targets.ts';
+export type { ResolvedTarget } from './targets.ts';
 
 export interface ResolvedConfig extends AutomationConfig {
   /** Host store every produced artifact is handed to; undefined keeps files local only. */
@@ -32,8 +31,6 @@ export interface ResolvedConfig extends AutomationConfig {
   readonly projectId: string;
   readonly configPath: string | undefined;
   readonly targets: readonly ResolvedTarget[];
-  /** The free ports the run assigned (`assignPorts`), by target name; empty until it did. */
-  readonly ports: PortAssignments;
   readonly tests: readonly string[];
   readonly toPass: Readonly<Required<PassOptions>>;
   /** The tolerance a `toHaveScreenshot` call starts from: the config's `expect.toHaveScreenshot` over the defaults. */
@@ -119,7 +116,7 @@ const TOP_LEVEL_KEYS = new Set([
 ]);
 
 const APP_BELONGS_TO_TARGET =
-  "the app under test is declared on its target: targets: [{ engine: web(), app: { url } }] for a browser, targets: [{ engine: mobile({ platform }), app: { bundleId } }] for a device";
+  "the engine takes the app under test: targets: [{ engine: web({ app: { url } }) }] for a browser, targets: [{ engine: mobile({ platform, app: { bundleId } }) }] for a device";
 
 /** Keys this runner used to accept, each mapped to what replaces it. */
 const REMOVED_TOP_LEVEL_KEYS: ReadonlyMap<string, string> = new Map([
@@ -138,8 +135,8 @@ const FOREIGN_TOP_LEVEL_KEYS: Readonly<Record<string, string>> = {
   url: APP_BELONGS_TO_TARGET,
   baseURL: APP_BELONGS_TO_TARGET,
   baseUrl: APP_BELONGS_TO_TARGET,
-  webServer: 'the runner starts the app from the target: targets: [{ engine: web(), app: { url, command: { executable, args } } }]',
-  use: "browser options are engine options (engine: web({ ... })), and the app under test is the target's app: { url }",
+  webServer: 'the runner starts the app from the target: targets: [{ engine: web({ app: { url } }), command: { executable, args }, readyUrl }]',
+  use: 'browser options are engine options, and so is the app under test: engine: web({ app: { url }, ... })',
   projects: 'one target per browser or device: targets: [{ engine }]',
   agent: 'agents are named: agents: { default: <what agent held> }; e2e run --agent <name> runs with another',
   screen: 'the test-id attribute is an engine option: engine: web({ testIdAttribute })',
@@ -151,12 +148,7 @@ function unknownTopLevelKeyHint(key: string): string {
   return foreign === undefined ? didYouMean(key, [...TOP_LEVEL_KEYS]) : `; ${foreign}`;
 }
 
-/**
- * Resolves a raw config object plus environment into an immutable resolved
- * config, without the run's ports: a free port reads 0, as declared, which
- * is what identities and the digest key on. `assignPorts` puts a run's
- * ports in.
- */
+/** Resolves a raw config object plus environment into an immutable resolved config. */
 export function resolveProjectConfig(raw: ProjectConfig, options: ConfigOptions): ResolvedConfig {
   const env = options.env ?? process.env;
   return resolveConfig(withProjectSecrets(raw, env), options);
@@ -237,8 +229,7 @@ function resolveConfig(raw: ProjectConfig, options: ConfigOptions): ResolvedConf
   const artifactStore = resolveArtifactStore(raw);
 
   const projectId = resolveProjectId(raw.projectId, options.projectRoot);
-  const { credentials, secrets, allSecrets } = resolveSecrets(raw, env, basicAuthPasswords(targets));
-  checkBasicAuthSecrets(targets, secrets, credentials);
+  const { credentials, secrets, allSecrets } = resolveSecrets(raw, env);
   const { agents, agentNames, agent } = resolveAgents(raw.agents, cli.agents);
   const limits = runLimits(agents.values());
   const { cache, source: cacheSource } = resolveCacheConfig(raw.cache, ci, options.projectRoot, cli, env);
@@ -250,7 +241,6 @@ function resolveConfig(raw: ProjectConfig, options: ConfigOptions): ResolvedConf
     configPath: options.configPath,
     ci,
     targets,
-    ports: {},
     tests,
     timeout,
     launchTimeout,
@@ -279,16 +269,6 @@ function resolveConfig(raw: ProjectConfig, options: ConfigOptions): ResolvedConf
     configDigest: computeConfigDigest(raw, projectId, targets),
   };
   return resolved;
-}
-
-/**
- * The config on the free ports the run assigned: each target's app resolved
- * again on its port. Pure, so the runner and each worker reach the same URLs
- * from the same config and ports; the digest and the identities stand,
- * because the ports never enter them.
- */
-export function assignPorts<Config extends ResolvedConfig>(config: Config, ports: PortAssignments): Config {
-  return { ...config, targets: bindTargets(config.targets, config.projectRoot, ports), ports };
 }
 
 /** The directories under the output a run clears or owns, which nothing else may live in. */
@@ -639,8 +619,7 @@ function computeConfigDigest(
   // isn't included in the digest either. `telemetry` decides only what the
   // CLI sends about the run.
   // `targets` digest by declaration below and never enter the clone: an
-  // engine handle holds live functions, and `app.basicAuth` may hold a
-  // `secrets.get()` handle, which refuses to serialize.
+  // engine handle holds live functions.
   const {
     expect: matchers,
     failOnSkippedFailure: _failOnSkippedFailure,

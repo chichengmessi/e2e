@@ -2,8 +2,7 @@
  * The `headers`, `credentialOrigins`, `testIdAttribute`, `userAgent`, `locale`, `timezoneId`, `colorScheme`, `reducedMotion`, `initScripts`, and `screencast` options are checked at
  * config load, so a header the browser could never send or an attribute no
  * element could carry fails the run before a browser launches. What the
- * browser does with valid ones is in tests/integration. `app.basicAuth` is
- * core's to check and resolve; the engine only scopes the resolved credential.
+ * browser does with valid ones is in tests/integration.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -40,7 +39,7 @@ describe('web({ headers })', () => {
     expect(() => web({ headers: { 'x-a': 'v\r\nx-b: injected' } })).toThrowError(/control character/);
     expect(() => web({ headers: { 'x-a': 'token\u0000suffix' } })).toThrowError(/control character/);
     expect(() => web({ headers: { 'x-a': '\u007f' } })).toThrowError(/control character/);
-    expect(() => web({ headers: { 'x-a': 'a\tb' } })).not.toThrow();
+    expect(() => web({ app: { url: 'https://app.example' }, headers: { 'x-a': 'a\tb' } })).not.toThrow();
   });
 
   it('rejects headers that are not a plain object, null included', () => {
@@ -57,8 +56,8 @@ describe('web({ credentialOrigins })', () => {
 
   it('accepts exact http and https origins beside headers or the app\'s basicAuth, a trailing slash included', () => {
     const url = 'http://127.0.0.1:3000';
-    expect(() => web({ headers, credentialOrigins: ['https://api.example.com', 'http://127.0.0.1:4000/'] }).validate!({ url }, {})).not.toThrow();
-    expect(() => web({ credentialOrigins: ['https://api.example.com'] }).validate!({ url, basicAuth: { username: 'ada', password: 'x' } }, {})).not.toThrow();
+    expect(() => web({ app: { url }, headers, credentialOrigins: ['https://api.example.com', 'http://127.0.0.1:4000/'] })).not.toThrow();
+    expect(() => web({ app: { url, basicAuth: { username: 'ada', password: 'x' } }, credentialOrigins: ['https://api.example.com'] })).not.toThrow();
   });
 
   it('rejects an entry that is not an origin, naming it', () => {
@@ -82,7 +81,7 @@ describe('web({ credentialOrigins })', () => {
   });
 
   it('rejects credentialOrigins without headers or the app\'s basicAuth to send', () => {
-    expect(() => web({ credentialOrigins: ['https://api.example.com'] }).validate!({ url: 'http://127.0.0.1:3000' }, {})).toThrow(
+    expect(() => web({ app: { url: 'http://127.0.0.1:3000' }, credentialOrigins: ['https://api.example.com'] })).toThrow(
       expect.objectContaining({ code: 'INVALID_CONFIG', message: expect.stringMatching(/requires web\(\{ headers \}\) or the app's basicAuth/) }),
     );
   });
@@ -91,7 +90,7 @@ describe('web({ credentialOrigins })', () => {
 describe('web({ basicAuth })', () => {
   it('points at the app field it moved to', () => {
     expect(() => web({ basicAuth: { username: 'ada', password: 'x' } } as unknown as WebOptions)).toThrow(
-      expect.objectContaining({ code: 'INVALID_CONFIG', message: expect.stringMatching(/moved to the target's app: app: \{ url, basicAuth/) }),
+      expect.objectContaining({ code: 'INVALID_CONFIG', message: expect.stringMatching(/use web\(\{ app: \{ url, basicAuth/) }),
     );
   });
 });
@@ -115,13 +114,13 @@ describe('web({ userAgent })', () => {
 
   it('rejects a user-agent header beside it, which would override it on the app site only', () => {
     expect(() => web({ userAgent: 'playwright', headers: { 'User-Agent': 'other' } })).toThrowError(/conflict/);
-    expect(() => web({ userAgent: 'playwright', headers: { 'x-preview': 'token' } })).not.toThrow();
+    expect(() => web({ app: { url: 'https://app.example' }, userAgent: 'playwright', headers: { 'x-preview': 'token' } })).not.toThrow();
   });
 });
 
 describe('web({ locale, timezoneId })', () => {
   it('accepts a time zone alias', () => {
-    expect(() => web({ timezoneId: 'US/Eastern' })).not.toThrow();
+    expect(() => web({ app: { url: 'https://app.example' }, timezoneId: 'US/Eastern' })).not.toThrow();
   });
 
   it('rejects a value that is no language tag or time zone', () => {
@@ -135,14 +134,14 @@ describe('web({ locale, timezoneId })', () => {
 
   it('rejects an accept-language header beside locale, which would override it on the app site only', () => {
     expect(() => web({ locale: 'de-DE', headers: { 'Accept-Language': 'fr' } })).toThrowError(/conflict/);
-    expect(() => web({ locale: 'de-DE', headers: { 'x-preview': 'token' } })).not.toThrow();
+    expect(() => web({ app: { url: 'https://app.example' }, locale: 'de-DE', headers: { 'x-preview': 'token' } })).not.toThrow();
   });
 });
 
 describe('web({ colorScheme, reducedMotion })', () => {
   it('accepts the emulated values on a persistent context', () => {
     const connect = { cdpEndpoint: () => 'ws://127.0.0.1:9222', reconnectEndpoint: () => 'ws://127.0.0.1:9222' };
-    expect(() => web({ connect, colorScheme: 'dark', reducedMotion: 'reduce' })).not.toThrow();
+    expect(() => web({ app: { url: 'https://app.example' }, connect, colorScheme: 'dark', reducedMotion: 'reduce' })).not.toThrow();
   });
 
   it('rejects any other value as INVALID_CONFIG, listing the ones it takes', () => {
@@ -220,7 +219,7 @@ describe('web({ browser })', () => {
 
   it('takes the three browser names', () => {
     for (const browser of ['chromium', 'firefox', 'webkit'] as const) {
-      expect(() => web({ browser })).not.toThrow();
+      expect(() => web({ app: { url: 'https://app.example' }, browser })).not.toThrow();
     }
   });
 });
@@ -243,7 +242,7 @@ describe('web({ viewport })', () => {
 
   it('takes a size, and null for the browser window', () => {
     for (const viewport of [{ width: 390, height: 844 }, { width: 1, height: 1 }, null]) {
-      expect(() => web({ viewport })).not.toThrow();
+      expect(() => web({ app: { url: 'https://app.example' }, viewport })).not.toThrow();
     }
   });
 });
@@ -264,8 +263,8 @@ describe('web({ deviceScaleFactor })', () => {
   });
 
   it('takes a whole or fractional factor, with the default viewport or a size', () => {
-    expect(() => web({ deviceScaleFactor: 2 })).not.toThrow();
-    expect(() => web({ deviceScaleFactor: 1.5, viewport: { width: 390, height: 844 } })).not.toThrow();
+    expect(() => web({ app: { url: 'https://app.example' }, deviceScaleFactor: 2 })).not.toThrow();
+    expect(() => web({ app: { url: 'https://app.example' }, deviceScaleFactor: 1.5, viewport: { width: 390, height: 844 } })).not.toThrow();
   });
 });
 

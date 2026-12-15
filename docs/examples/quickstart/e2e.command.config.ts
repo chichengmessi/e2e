@@ -3,15 +3,13 @@ import { web } from '@e2e-dev/web';
 
 export default {
   targets: [{
-    engine: web(),
-    app: {
-      url: process.env.APP_URL ?? 'http://localhost:3000',
-      command: {
-        executable: 'npm',
-        args: ['run', 'dev'],
-        reuseExisting: true,
-        log: '.e2e/logs/app.log',
-      },
+    engine: web({ app: { url: 'http://localhost:3000' } }),
+    command: {
+      executable: 'npm',
+      args: ['run', 'dev'],
+      reuseExisting: true,
+      log: '.e2e/logs/app.log',
     },
+    readyUrl: 'http://localhost:3000',
   }],
 } satisfies E2EConfig;

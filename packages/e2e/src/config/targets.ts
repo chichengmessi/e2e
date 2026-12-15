@@ -1,26 +1,24 @@
 /**
- * Target resolution: each target's name, platform, engine, and app, resolved
- * once without the run's ports; `bindTargets` puts a run's assigned ports in
- * afterwards, and nothing else.
+ * Target resolution: each target's name, platform, engine, identity,
+ * environment, and the command that starts its app, resolved once.
  */
 
 import { engineProblem } from '@e2e-dev/core/lib/engine/results';
 import { ConfigurationError } from '@e2e-dev/core/lib/internal/errors';
-import type { ResolvedRecording } from '../run/recording-modes.ts';
-import type { Target } from '../types/project.ts';
-import { checkTargetApp, digestTargetApp, resolveTargetApp, TARGET_KEYS, unknownTargetKey, type ResolvedApp, type TargetAppDeclaration } from './app.ts';
-import { isRecord } from '@e2e-dev/core/lib/internal/objects';
-import { describeValue } from '@e2e-dev/core/lib/config/validate';
+import { isRecord, obj } from '@e2e-dev/core/lib/internal/objects';
+import { didYouMean } from '@e2e-dev/core/lib/internal/suggest';
+import { describeValue, httpUrl } from '@e2e-dev/core/lib/config/validate';
 import { targetName, TARGET_NAME_PATTERN, type ResolvedTarget as AutomationTarget } from '@e2e-dev/core/lib/config/targets';
-
-/** The free port the run assigned to each target whose URL asked for one, by target name. */
-export type PortAssignments = Readonly<Record<string, number>>;
+import type { ResolvedRecording } from '../run/recording-modes.ts';
+import type { CommandConfig, Target } from '../types/project.ts';
+import { checkLog, digestCommand, normalizeCommand } from './command.ts';
 
 export interface ResolvedTarget extends AutomationTarget {
-  readonly app: ResolvedApp;
   readonly index: number;
-  /** The app as declared and checked: what `bindTargets` resolves again on the run's port, and what the digest reads. */
-  readonly declaredApp: TargetAppDeclaration;
+  /** The process the runner starts before the first test, checked. */
+  readonly command: CommandConfig | undefined;
+  /** The http(s) URL polled until `command` is ready; set exactly when `command` is. */
+  readonly readyUrl: string | undefined;
   /** Which attempts on the target record a trace: `--trace`, else the target's `trace`, else the config's, else `on` (`on-first-retry` in CI). A test's own `trace` wins over it. */
   readonly trace: ResolvedRecording;
   /** Which attempts on the target record a video: `--video`, else the target's `video`, else the config's, else `off`. A test's own `video` wins over it. */
@@ -29,9 +27,74 @@ export interface ResolvedTarget extends AutomationTarget {
   readonly fullyParallel: boolean;
 }
 
+/** Keys a target itself takes; anything else is refused, naming where it belongs. */
+export const TARGET_KEYS: ReadonlySet<string> = new Set(['name', 'engine', 'identity', 'environment', 'command', 'readyUrl', 'trace', 'video', 'fullyParallel']);
+
+/** Keys a target took before, each with what to do instead. */
+const REMOVED_TARGET_KEYS: ReadonlyMap<string, string> = new Map([
+  ['platform', 'A target gets its platform from the engine, so delete platform here or declare it on the engine'],
+  [
+    'app',
+    'The engine factory takes the app under test: web({ app: { url } }), mobile({ platform, app: { bundleId } }), desktop({ app: { bundleId } }). Move app.command, app.readyUrl, app.identity, and app.environment onto the target itself',
+  ],
+]);
+
+/** Why a key is not a target's: removed, with what to do instead, or unknown, with the nearest one when it reads like a typo. */
+function unknownTargetKey(where: string, key: string): ConfigurationError {
+  const removed = REMOVED_TARGET_KEYS.get(key);
+  if (removed !== undefined) return new ConfigurationError('INVALID_CONFIG', `${where} sets ${key}, which targets no longer accept. ${removed}`);
+  return new ConfigurationError(
+    'INVALID_CONFIG',
+    `${where} has unknown key "${key}"; a target is { name?, engine, identity?, environment?, command?, readyUrl?, trace?, video?, fullyParallel? }${didYouMean(key, [...TARGET_KEYS])}`,
+  );
+}
+
+const ENVIRONMENTS: ReadonlySet<unknown> = new Set(['test', 'staging', 'production']);
+
+/** The target's identity, environment, command, ready URL, and the hint an unreachable app reports. */
+function targetApp(target: Partial<Target>, where: string, projectRoot: string) {
+  const { identity, environment = 'test', readyUrl } = target;
+  if (identity !== undefined && (typeof identity !== 'string' || identity.trim() === '')) {
+    throw new ConfigurationError('INVALID_CONFIG', `${where} identity must be a non-empty string`);
+  }
+  if (!ENVIRONMENTS.has(environment)) {
+    throw new ConfigurationError('INVALID_CONFIG', `${where} environment must be one of test, staging, production, got ${describeValue(environment)}`);
+  }
+  const command = target.command === undefined ? undefined : normalizeCommand(target.command, `${where} command`);
+  if (command !== undefined) checkLog(command, `${where} command`, projectRoot);
+  if (readyUrl !== undefined && typeof readyUrl !== 'string') {
+    throw new ConfigurationError('INVALID_CONFIG', `${where} readyUrl must be an http(s) URL`);
+  }
+  const ready = httpUrl(readyUrl, `${where} readyUrl`);
+  if (ready !== undefined && new URL(ready).port === '0') {
+    throw new ConfigurationError('INVALID_CONFIG', `${where} readyUrl cannot use port 0; pass a concrete port`);
+  }
+  if (command !== undefined && ready === undefined) {
+    throw new ConfigurationError(
+      'APP_URL_REQUIRED',
+      `${where} declares command without a URL to poll: declare readyUrl beside it, the http(s) URL the command serves once it is ready`,
+    );
+  }
+  if (command === undefined && ready !== undefined) {
+    throw new ConfigurationError('INVALID_CONFIG', `${where} declares readyUrl without command: readyUrl is where the runner polls the command it starts`);
+  }
+  const unreachableHint = command === undefined
+    ? "start the app there, point the engine's app at where it runs, or give the target a command so the runner starts it"
+    : command.reuseExisting === true
+      ? "check that the process serving the target's readyUrl still runs. With reuseExisting the runner may use a process it did not start, and command.log captures only a command the runner started"
+      : "check the target's command output and readyUrl. Set command.log if output is not captured";
+  return {
+    ...(identity === undefined ? {} : { identity }),
+    environment: environment as 'test' | 'staging' | 'production',
+    command,
+    readyUrl: ready,
+    unreachableHint,
+  };
+}
+
 /**
  * Resolves `targets`: each target's name, platform, engine, recordings,
- * `fullyParallel`, and app, without the run's ports.
+ * `fullyParallel`, identity, environment, and command.
  */
 export function resolveTargets(
   declared: unknown,
@@ -100,26 +163,15 @@ export function resolveTargets(
     seen.add(name);
     if (target.name === undefined) defaulted.add(name);
     const { engine } = target;
-    const declaredApp = checkTargetApp(name, engine, target.app);
     return {
       name,
       index,
       platform,
       engine,
-      app: resolveTargetApp(name, declaredApp, projectRoot),
-      declaredApp,
+      ...targetApp(target, `target "${name}"`, projectRoot),
       ...settings(target, where),
     };
   });
-}
-
-/**
- * The targets on the run's `ports`: each target's app resolved again on the
- * port assigned to it. Identities, digests, and every check were settled
- * without them.
- */
-export function bindTargets(targets: readonly ResolvedTarget[], projectRoot: string, ports: PortAssignments): readonly ResolvedTarget[] {
-  return targets.map((target) => ({ ...target, app: resolveTargetApp(target.name, target.declaredApp, projectRoot, Object.hasOwn(ports, target.name) ? ports[target.name] : undefined) }));
 }
 
 /**
@@ -127,14 +179,16 @@ export function bindTargets(targets: readonly ResolvedTarget[], projectRoot: str
  * functions; its digest identity is the declaration - name, version, and
  * the platform it drives (a named target inherits it, so
  * two workers whose engines declare different platforms must not agree on
- * the digest). The app enters as declared, env values
- * reduced to their names and the run's port never.
+ * the digest). The command enters with env values reduced to their names.
  */
 export function digestTargets(targets: readonly ResolvedTarget[]) {
-  return targets.map(({ name, platform, engine, declaredApp }) => ({
+  return targets.map(({ name, platform, engine, identity, environment, command, readyUrl }) => obj({
     name,
     platform,
-    app: digestTargetApp(declaredApp),
+    identity,
+    environment,
+    command: command === undefined ? undefined : digestCommand(command),
+    readyUrl,
     engine: {
       name: engine.name,
       ...(engine.version === undefined ? {} : { version: engine.version }),

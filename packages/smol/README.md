@@ -29,8 +29,9 @@ import { smol } from '@e2e-dev/smol';
 export default {
   targets: [
     {
-      engine: web({ browser: smol({ hostPorts: [3000] }) }),
-      app: { url: 'http://localhost:3000', command: { executable: 'npm', args: ['run', 'dev'] } },
+      engine: web({ browser: smol({ hostPorts: [3000] }), app: { url: 'http://localhost:3000' } }),
+      command: { executable: 'npm', args: ['run', 'dev'] },
+      readyUrl: 'http://localhost:3000',
     },
   ],
   workers: 4,

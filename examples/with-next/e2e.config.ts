@@ -13,13 +13,11 @@ export default {
   },
   targets: [
     {
-      engine: web(),
-      app: {
-        url: 'http://localhost:3100',
-        // The runner starts the Next.js dev server and waits for the URL to answer.
-        // A server you already started on that port is reused.
-        command: { executable: 'npm', args: ['run', 'dev'], reuseExisting: true },
-      },
+      engine: web({ app: { url: 'http://localhost:3100' } }),
+      // The runner starts the Next.js dev server and waits for readyUrl to answer.
+      // A server you already started on that port is reused.
+      command: { executable: 'npm', args: ['run', 'dev'], reuseExisting: true },
+      readyUrl: 'http://localhost:3100',
     },
   ],
 } satisfies E2EConfig;

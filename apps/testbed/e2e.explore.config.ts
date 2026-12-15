@@ -15,20 +15,17 @@ import { gateway } from 'ai';
  */
 
 const url = process.env.EXPLORE_APP_URL;
+const LOCAL_URL = 'http://127.0.0.1:4275';
 export default {
   projectId: 'dev.e2e.testbed-explore',
   tests: 'tests-explore/**/*.e2e.ts',
   targets: [
     {
       name: 'web',
-      engine: web(),
-      app:
-        url === undefined
-          ? {
-              url: 'http://127.0.0.1:4275',
-              command: { executable: 'node', args: ['app/bug-garden.mjs'], env: { PORT: '4275' } },
-            }
-          : { url },
+      engine: web({ app: { url: url ?? LOCAL_URL } }),
+      ...(url === undefined
+        ? { command: { executable: 'node', args: ['app/bug-garden.mjs'], env: { PORT: '4275' } }, readyUrl: LOCAL_URL }
+        : {}),
     },
   ],
   timeout: 900_000,

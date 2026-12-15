@@ -12,7 +12,7 @@ import { surfaceOf, type BrowserClock, type WebEngine } from '../../src/index.ts
 import { selectorNode } from '../../src/locators.ts';
 import type { PlaywrightSurface } from '../../src/surface.ts';
 import { startFixtureApp, type FixtureApp } from '../helpers/fixture-app.ts';
-import { appAt, driverOf, call, openHandle, startWorker, type Driver } from '../helpers/harness.ts';
+import { driverOf, call, openHandle, startWorker, type Driver } from '../helpers/harness.ts';
 
 const T0 = Date.parse('2024-02-02T08:00:00Z');
 const HOUR = 3_600_000;
@@ -37,7 +37,7 @@ describe('context.clock', () => {
     body: (engine: WebEngine, handle: PlaywrightSurface, clock: BrowserClock, browser: Driver) => Promise<void>,
     timeoutMs = 30_000,
   ): Promise<void> {
-    const { engine, worker } = await startWorker({}, { app: appAt(`${app.url}/`) });
+    const { engine, worker } = await startWorker({ app: { url: `${app.url}/` } });
     const opened = await openHandle(worker);
     const browser = driverOf(opened.handle, [], { action: timeoutMs, test: timeoutMs });
     try {

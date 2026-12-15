@@ -1,5 +1,4 @@
 /** Provision engine resources for one or more runtimes. */
-import { engineApp } from '../config/app.ts';
 import type { ResolvedTarget } from '../config/resolve.ts';
 import { EngineError } from '../engine/contract.ts';
 import type { EngineDisposable } from '../engine/index.ts';
@@ -66,7 +65,6 @@ export class EngineResources {
       const result = await engine.provision({
         runId: scope.runId,
         targetName: target.name,
-        app: engineApp(target.app),
         projectRoot: scope.projectRoot,
         headed: scope.headed,
         ...(reservedResources.length === 0 ? {} : { reservedResources }),

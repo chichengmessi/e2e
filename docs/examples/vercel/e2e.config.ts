@@ -9,17 +9,18 @@ export default {
   agents: { default: { model: gateway('openai/gpt-6-luna-fast') } },
   targets: [
     {
-      engine: web(bypassSecret ? { headers: { 'x-vercel-protection-bypass': bypassSecret } } : {}),
-      app: {
-        identity: 'my-app',
-        environment: process.env.DEPLOYMENT_ENVIRONMENT === 'production' ? 'production' : 'test',
-        ...(appUrl
-          ? { url: appUrl }
-          : {
-              url: 'http://localhost:3000',
-              command: { executable: 'npm', args: ['run', 'dev'], reuseExisting: true },
-            }),
-      },
+      engine: web({
+        app: { url: appUrl ?? 'http://localhost:3000' },
+        ...(bypassSecret ? { headers: { 'x-vercel-protection-bypass': bypassSecret } } : {}),
+      }),
+      identity: 'my-app',
+      environment: process.env.DEPLOYMENT_ENVIRONMENT === 'production' ? 'production' : 'test',
+      ...(appUrl
+        ? {}
+        : {
+            command: { executable: 'npm', args: ['run', 'dev'], reuseExisting: true },
+            readyUrl: 'http://localhost:3000',
+          }),
     },
   ],
 } satisfies E2EConfig;

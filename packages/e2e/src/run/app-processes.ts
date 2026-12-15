@@ -1,10 +1,9 @@
 /** Start the app commands shared by the runner and MCP. */
-import { returnedEnv } from '../config/app.ts';
+import { returnedEnv } from '../config/command.ts';
 import type { ResolvedTarget } from '../config/project.ts';
 import type { DebugTrace } from '@e2e-dev/core/lib/internal/debug';
 import { ConfigurationError, errorMessage, InfrastructureError, isE2EError } from '@e2e-dev/core/lib/internal/errors';
 import { sleep } from '@e2e-dev/core/lib/internal/time';
-import { portOf } from '@e2e-dev/core/lib/internal/urls';
 import { declaredCommands } from './declared-processes.ts';
 import { DEFAULT_STARTUP_TIMEOUT_MS, ManagedProcess, type AppProcesses, type ManagedProcessHooks } from './managed-process.ts';
 import { UNSHARED, type ProcessPool } from './process-pool.ts';
@@ -50,7 +49,7 @@ export async function startDeclaredProcesses(
   // Only await when a target has an `env` function. Otherwise, startup
   // reaches `pool.acquire` in the same tick, so an immediate abort still
   // ends the wait there with `CANCELLED`.
-  const envs = targets.some((target) => typeof target.app.command?.env === 'function')
+  const envs = targets.some((target) => typeof target.command?.env === 'function')
     ? await commandEnvs(targets, services, signal)
     : new Map<string, Readonly<Record<string, string>>>();
 
@@ -150,10 +149,9 @@ function startEnvCall(call: () => unknown, label: string): EnvCall {
 }
 
 /**
- * Calls each target's `app.command.env` function with `services`.
+ * Calls each target's `command.env` function with `services`.
  * Each distinct function runs once, so targets that share a function share
- * its result. Returned objects are validated like static `env` objects,
- * with `{port}` expanded to each target URL's port.
+ * its result. Returned objects are validated like static `env` objects.
  *
  * The promise resolves to a map of target names to variables, or
  * `undefined` if `signal` aborts. If a function doesn't return within its
@@ -175,14 +173,14 @@ async function commandEnvs(
       return undefined;
     }
 
-    const { command, readyUrl, base } = target.app;
+    const { command, readyUrl } = target;
     const env = command?.env;
 
     if (command === undefined || readyUrl === undefined || typeof env !== 'function') {
       continue;
     }
 
-    const label = `target "${target.name}" app.command`;
+    const label = `target "${target.name}" command`;
     const call = calls.get(env) ?? startEnvCall(() => env({ services }), label);
 
     calls.set(env, call);
@@ -217,7 +215,7 @@ async function commandEnvs(
       throw outcome.cause;
     }
 
-    envs.set(target.name, returnedEnv(outcome.value, label, base === undefined ? undefined : portOf(base)));
+    envs.set(target.name, returnedEnv(outcome.value, label));
   }
 
   return envs;

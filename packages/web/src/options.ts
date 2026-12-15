@@ -1,9 +1,3 @@
-/**
- * What `web()` takes: how the engine drives the app. The app itself (its
- * `url`, `basicAuth`, `permissions`, and the command that starts it) is the
- * target's `app`.
- */
-
 import { ConfigurationError, rejectUnknownOptions, TestError, type ViewportSize } from '@e2e-dev/core/engine';
 import type { BrowserName } from './browser-connection.ts';
 import type { CdpEndpointResolver } from './cdp-recovery.ts';
@@ -54,8 +48,16 @@ export interface WebScreencastOptions {
   readonly quality?: number;
 }
 
+/** Browser destination and credentials. Register passwords under secrets to redact them. */
+export interface WebAppOptions {
+  readonly url: string;
+  readonly basicAuth?: { readonly username: string; readonly password: string } | undefined;
+  readonly permissions?: Readonly<Record<string, 'grant' | undefined>> | 'all' | undefined;
+}
+
 /** Options of the browser engine. */
 export interface WebOptions {
+  readonly app?: WebAppOptions | undefined;
   /** Give each context its own local browser process. By default contexts share the worker's browser. */
   readonly dedicatedProcess?: boolean;
   /**
@@ -121,7 +123,7 @@ export interface WebOptions {
    * More origins that receive `headers` and the app's `basicAuth`, beyond
    * the app's own: an API host or a redirect target behind the same gate.
    * Exact origins, such as `https://api.example.com`; requires `headers`, or
-   * `basicAuth` on the target's `app`.
+   * `basicAuth` on the engine's `app`.
    */
   readonly credentialOrigins?: readonly string[];
   /**

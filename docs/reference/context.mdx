@@ -315,7 +315,7 @@ test('approve login', { targets: ['web'] }, async ({ screen, launch }) => {
   device and keeps its app data.
 - A different target gets its own runtime. Allow for startup in the test
   timeout. The launch skips that target's setup tests and rejects a target
-  with `app.command`. Start the server separately for that target.
+  with a `command`. Start the server separately for that target.
 - Pass a plain JSON object in `overrides` for this client only.
   [Web](/reference/web#per-context-options) accepts `viewport`, `locale`, `timezoneId` and, for a local browser,
   `dedicatedProcess`. On a [local mobile target](/reference/mobile#device-option),
@@ -350,7 +350,7 @@ recordings in place.
 | `INVALID_ARGUMENT` | A missing, invalid or reused name, an unknown option, invalid `signal`, `storage`, `session` or `overrides`, or both `session` and `storage`. |
 | `UNKNOWN_TARGET` | No configured target has that name. |
 | `INVALID_CONFIG` | The test didn't list that session. |
-| `UNSUPPORTED_CAPABILITY` | The engine can't open another client, the resource is already reserved, or a different target declares `app.command` or is asked to restore a saved session. |
+| `UNSUPPORTED_CAPABILITY` | The engine can't open another client, the resource is already reserved, or a different target declares `command` or is asked to restore a saved session. |
 | `ENGINE_FAILURE` | Another client temporarily holds the last runtime slot or a cancelled reservation is still being released. The test can retry if configured. |
 | `POLICY_DENIED` | `overrides` contains a `Secret`. |
 | `CANCELLED` | The signal aborted or the test phase ended during launch. |

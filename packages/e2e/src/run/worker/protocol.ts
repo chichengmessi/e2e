@@ -9,7 +9,7 @@
 
 import type { ResolvedTestOptions } from '../../collect/select.ts';
 import type { SkipInfo, TestIdentity } from '../records.ts';
-import type { CliOverrides, PortAssignments, ResolvedTarget } from '../../config/project.ts';
+import type { CliOverrides, ResolvedTarget } from '../../config/project.ts';
 import type { AiTraceSnapshot } from '@e2e-dev/core/lib/internal/ai-trace';
 import type { DebugSnapshot } from '@e2e-dev/core/lib/internal/debug';
 import type { SerializedError } from '@e2e-dev/core/lib/internal/errors';
@@ -64,12 +64,6 @@ export interface WorkerBootstrap {
    * catch it. Runner-only flags such as `--reporter` never cross.
    */
   readonly cli: CliOverrides;
-  /**
-   * The free ports the runner assigned to app URLs declared with port 0, by
-   * target name. Chosen once in the runner and outside the digest, so a
-   * worker must be told them to resolve the same URLs.
-   */
-  readonly ports: PortAssignments;
   readonly targetName: string;
   /** This worker's slot among the target's workers, which names it in its engine's notices. */
   readonly workerSlot: number;

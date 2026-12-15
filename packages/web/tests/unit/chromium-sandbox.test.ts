@@ -156,7 +156,7 @@ describe('web({ chromiumSandbox })', () => {
   });
 
   it('accepts true and false', () => {
-    expect(() => web({ chromiumSandbox: true })).not.toThrow();
-    expect(() => web({ chromiumSandbox: false })).not.toThrow();
+    expect(() => web({ app: { url: 'https://app.example' }, chromiumSandbox: true })).not.toThrow();
+    expect(() => web({ app: { url: 'https://app.example' }, chromiumSandbox: false })).not.toThrow();
   });
 });

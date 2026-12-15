@@ -243,19 +243,17 @@ export default defineConfig({
   targets: [
     {
       name: 'web',
-      engine: web(),
-      app: {
-        url: 'http://127.0.0.1:0',
-        command: {
-          executable: 'node',
-          args: ['app/server.mjs'],
-          env: ({ services }) => ({
-            PORT: '{port}',
-            RESEND_API_KEY: 're_test',
-            RESEND_BASE_URL: services.resend.url,
-          }),
-        },
+      engine: web({ app: { url: 'http://127.0.0.1:3000' } }),
+      command: {
+        executable: 'node',
+        args: ['app/server.mjs'],
+        env: ({ services }) => ({
+          PORT: '3000',
+          RESEND_API_KEY: 're_test',
+          RESEND_BASE_URL: services.resend.url,
+        }),
       },
+      readyUrl: 'http://127.0.0.1:3000',
     },
   ],
 });
@@ -277,19 +275,17 @@ export default defineConfig({
   targets: [
     {
       name: 'web',
-      engine: web(),
-      app: {
-        url: 'http://127.0.0.1:0',
-        command: {
-          executable: 'node',
-          args: ['app/server.mjs'],
-          env: ({ services }) => ({
-            PORT: '{port}',
-            GITHUB_TOKEN: services.github.token,
-            GITHUB_API_URL: services.github.url,
-          }),
-        },
+      engine: web({ app: { url: 'http://127.0.0.1:3000' } }),
+      command: {
+        executable: 'node',
+        args: ['app/server.mjs'],
+        env: ({ services }) => ({
+          PORT: '3000',
+          GITHUB_TOKEN: services.github.token,
+          GITHUB_API_URL: services.github.url,
+        }),
       },
+      readyUrl: 'http://127.0.0.1:3000',
     },
   ],
 });
@@ -311,19 +307,17 @@ export default defineConfig({
   targets: [
     {
       name: 'web',
-      engine: web(),
-      app: {
-        url: 'http://127.0.0.1:0',
-        command: {
-          executable: 'node',
-          args: ['app/server.mjs'],
-          env: ({ services }) => ({
-            PORT: '{port}',
-            STRIPE_SECRET_KEY: 'sk_test_123',
-            STRIPE_API_URL: services.stripe.url,
-          }),
-        },
+      engine: web({ app: { url: 'http://127.0.0.1:3000' } }),
+      command: {
+        executable: 'node',
+        args: ['app/server.mjs'],
+        env: ({ services }) => ({
+          PORT: '3000',
+          STRIPE_SECRET_KEY: 'sk_test_123',
+          STRIPE_API_URL: services.stripe.url,
+        }),
       },
+      readyUrl: 'http://127.0.0.1:3000',
     },
   ],
 });
@@ -345,20 +339,18 @@ export default defineConfig({
   targets: [
     {
       name: 'web',
-      engine: web(),
-      app: {
-        url: 'http://127.0.0.1:0',
-        command: {
-          executable: 'node',
-          args: ['app/server.mjs'],
-          env: ({ services }) => ({
-            PORT: '{port}',
-            GOOGLE_CLIENT_ID: 'test-client-id',
-            GOOGLE_CLIENT_SECRET: 'test-client-secret',
-            GOOGLE_ISSUER: services.google.url,
-          }),
-        },
+      engine: web({ app: { url: 'http://127.0.0.1:3000' } }),
+      command: {
+        executable: 'node',
+        args: ['app/server.mjs'],
+        env: ({ services }) => ({
+          PORT: '3000',
+          GOOGLE_CLIENT_ID: 'test-client-id',
+          GOOGLE_CLIENT_SECRET: 'test-client-secret',
+          GOOGLE_ISSUER: services.google.url,
+        }),
       },
+      readyUrl: 'http://127.0.0.1:3000',
     },
   ],
 });
@@ -380,21 +372,19 @@ export default defineConfig({
   targets: [
     {
       name: 'web',
-      engine: web(),
-      app: {
-        url: 'http://127.0.0.1:0',
-        command: {
-          executable: 'node',
-          args: ['app/server.mjs'],
-          env: ({ services }) => ({
-            PORT: '{port}',
-            TWILIO_ACCOUNT_SID: services.twilio.accountSid,
-            TWILIO_AUTH_TOKEN: services.twilio.authToken,
-            TWILIO_VERIFY_SERVICE_SID: services.twilio.verifyServiceSid,
-            TWILIO_API_URL: services.twilio.url,
-          }),
-        },
+      engine: web({ app: { url: 'http://127.0.0.1:3000' } }),
+      command: {
+        executable: 'node',
+        args: ['app/server.mjs'],
+        env: ({ services }) => ({
+          PORT: '3000',
+          TWILIO_ACCOUNT_SID: services.twilio.accountSid,
+          TWILIO_AUTH_TOKEN: services.twilio.authToken,
+          TWILIO_VERIFY_SERVICE_SID: services.twilio.verifyServiceSid,
+          TWILIO_API_URL: services.twilio.url,
+        }),
       },
+      readyUrl: 'http://127.0.0.1:3000',
     },
   ],
 });
@@ -416,19 +406,17 @@ export default defineConfig({
   targets: [
     {
       name: 'web',
-      engine: web(),
-      app: {
-        url: 'http://127.0.0.1:0',
-        command: {
-          executable: 'node',
-          args: ['app/server.mjs'],
-          env: ({ services }) => ({
-            PORT: '{port}',
-            SLACK_BOT_TOKEN: 'xoxb-test',
-            SLACK_API_URL: `${services.slack.url}/api`,
-          }),
-        },
+      engine: web({ app: { url: 'http://127.0.0.1:3000' } }),
+      command: {
+        executable: 'node',
+        args: ['app/server.mjs'],
+        env: ({ services }) => ({
+          PORT: '3000',
+          SLACK_BOT_TOKEN: 'xoxb-test',
+          SLACK_API_URL: `${services.slack.url}/api`,
+        }),
       },
+      readyUrl: 'http://127.0.0.1:3000',
     },
   ],
 });
@@ -450,19 +438,17 @@ export default defineConfig({
   targets: [
     {
       name: 'web',
-      engine: web(),
-      app: {
-        url: 'http://127.0.0.1:0',
-        command: {
-          executable: 'node',
-          args: ['app/server.mjs'],
-          env: ({ services }) => ({
-            PORT: '{port}',
-            OPENAI_API_KEY: 'test',
-            OPENAI_BASE_URL: `${services.ai.url}/v1`,
-          }),
-        },
+      engine: web({ app: { url: 'http://127.0.0.1:3000' } }),
+      command: {
+        executable: 'node',
+        args: ['app/server.mjs'],
+        env: ({ services }) => ({
+          PORT: '3000',
+          OPENAI_API_KEY: 'test',
+          OPENAI_BASE_URL: `${services.ai.url}/v1`,
+        }),
       },
+      readyUrl: 'http://127.0.0.1:3000',
     },
   ],
 });

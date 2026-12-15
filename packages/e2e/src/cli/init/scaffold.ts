@@ -49,7 +49,7 @@ export interface ScaffoldApp {
 const CI_CONSTANT = `// e2e reads CI the same way: unset, '', '0', and 'false' mean a local run.
 const ci = !['', '0', 'false'].includes(process.env.CI?.trim().toLowerCase() ?? '');`;
 
-/** An `app.command` that runs a package.json script with the project's package manager. */
+/** A target `command` that runs a package.json script with the project's package manager. */
 function scriptCommand(manager: PackageManager, script: string, reuse: boolean): string {
   return `{ executable: '${manager}', args: ['run', '${script}']${reuse ? ', reuseExisting: true' : ''} }`;
 }
@@ -64,17 +64,17 @@ function appTarget({ app, manager }: ScaffoldApp): string {
   const dev = scriptCommand(manager, app.dev, true);
   const command = app.production === undefined
     ? [
-      `    // The runner starts the ${app.framework} dev server, or uses one you already started on that port.`,
-      `    command: ${dev},`,
+      `  // The runner starts the ${app.framework} dev server, or uses one you already started on that port.`,
+      `  command: ${dev},`,
     ]
     : [
-      `    // ${app.framework}: the dev server here, or one you already started on that port.`,
-      `    // CI serves the production build: run \`${manager} run ${app.production.build}\` before \`e2e run\`.`,
-      '    command: ci',
-      `      ? ${scriptCommand(manager, app.production.start, false)}`,
-      `      : ${dev},`,
+      `  // ${app.framework}: the dev server here, or one you already started on that port.`,
+      `  // CI serves the production build: run \`${manager} run ${app.production.build}\` before \`e2e run\`.`,
+      '  command: ci',
+      `    ? ${scriptCommand(manager, app.production.start, false)}`,
+      `    : ${dev},`,
     ];
-  return ['{', '  engine: web(),', '  app: {', `    url: '${app.url}',`, ...command, '  },', '}'].join('\n');
+  return ['{', `  engine: web({ app: { url: '${app.url}' } }),`, ...command, `  readyUrl: '${app.url}',`, '}'].join('\n');
 }
 
 /** Every line of `text` after the first indented by `prefix`, for a block nested one level deeper. */

@@ -241,7 +241,7 @@ export interface TestFilterResult {
 /**
  * The config an `e2e.config.ts` default-exports, through `defineConfig` or
  * ending in `satisfies E2EConfig`. `Services` is the type of `services`
- * passed to a target's `app.command.env` function, inferred by `defineConfig`
+ * passed to a target's `command.env` function, inferred by `defineConfig`
  * from `services`.
  */
 export interface E2EConfig<Services = Readonly<Record<string, unknown>>> extends ProjectConfig<Services> {
@@ -262,7 +262,7 @@ export interface E2EConfig<Services = Readonly<Record<string, unknown>>> extends
    * share one instance of each across all workers, and `e2e mcp` shares one
    * across sessions open on one config file. Tests read their values through
    * the `services` fixture, and an
-   * `app.command.env` function receives them through its argument.
+   * `command.env` function receives them through its argument.
    */
   services?: ServiceMap;
   /**

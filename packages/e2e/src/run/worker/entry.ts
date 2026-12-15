@@ -9,7 +9,7 @@ import { collectFromRegistration, type CollectedTest } from '../../collect/colle
 import { collectFile } from '../../collect/collect-file.ts';
 import type { ModuleRegistration } from '../../collect/registry.ts';
 import { loadConfigModule } from '../../config/load.ts';
-import { assignPorts, resolveProjectConfig } from '../../config/project.ts';
+import { resolveProjectConfig } from '../../config/project.ts';
 import { setSecretRegistry } from '@e2e-dev/core/lib/secrets';
 import { loadAiSdk } from '@e2e-dev/core/lib/agent/ai-sdk';
 import { AiTraceRecorder, registerAiTraceRecorder } from '@e2e-dev/core/lib/internal/ai-trace';
@@ -193,10 +193,7 @@ async function bootstrap(
   const { config, target } = await configLoad.during(
     async () => {
       const raw = await loadConfigModule(message.configPath);
-      const resolved = assignPorts(
-        resolveProjectConfig(raw, { projectRoot: message.projectRoot, configPath: message.configPath, env: process.env, cli: message.cli }),
-        message.ports,
-      );
+      const resolved = resolveProjectConfig(raw, { projectRoot: message.projectRoot, configPath: message.configPath, env: process.env, cli: message.cli });
       if (resolved.configDigest !== message.configDigest) {
         throw new ConfigurationError(
           'CONFIG_NOT_DETERMINISTIC',

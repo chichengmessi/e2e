@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { LocatorExpression, NodeRef } from '@e2e-dev/core/engine';
 import { surfaceOf, web } from '../../src/index.ts';
 import type { PlaywrightSurface } from '../../src/surface.ts';
-import { appAt, call, openHandle, startWorker, type OpenedHandle } from '../helpers/harness.ts';
+import { call, openHandle, startWorker, type OpenedHandle } from '../helpers/harness.ts';
 import type { WebWorker } from '../../src/worker.ts';
 
 const BOX = 'position: absolute; width: 100px; height: 100px';
@@ -36,7 +36,7 @@ const DOCUMENT = `
 `;
 
 describe('viewport intersection on the web engine', () => {
-  const engine = web({});
+  const engine = web({ app: { url: 'http://127.0.0.1/' } });
   let worker: WebWorker;
   let opened: OpenedHandle;
   let handle: PlaywrightSurface;
@@ -56,7 +56,7 @@ describe('viewport intersection on the web engine', () => {
     handle.measureViewportIntersection(await locate(selector, frame), operation);
 
   beforeAll(async () => {
-    ({ worker } = await startWorker(engine, { app: appAt(undefined) }));
+    ({ worker } = await startWorker(engine));
     opened = await openHandle(worker);
     handle = opened.handle;
     await handle.navigate({ url: 'about:blank' }, operation);

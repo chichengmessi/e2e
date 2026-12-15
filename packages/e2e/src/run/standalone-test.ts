@@ -416,8 +416,6 @@ export function createStandaloneTestRun(env: AutomationSession, test: Standalone
         ownStep: isOwnStep(steps.all().findLast((step) => step.status !== 'passed') ?? {}),
         ledger: sessionLedger(env.session, config.allSecrets),
         config,
-        appOrigin: target.app.base?.origin,
-        appBase: target.app.base,
         artifacts: env.artifacts.sink,
         operation,
         interrupt: env.signal,

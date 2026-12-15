@@ -4,11 +4,12 @@
  * and a character no US key types.
  */
 
-import { mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { launch, prepare } from '@e2e-dev/core';
 import { surfaceOf, web } from '../../src/engine.ts';
@@ -39,13 +40,37 @@ describe('a web context launch() opened', { timeout: 60_000 }, () => {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   });
 
-  const open = (timeout?: number) => launch(web(), { app: { url }, cwd: mkdtempSync(path.join(tmpdir(), 'e2e-web-launch-')), ...(timeout === undefined ? {} : { timeout }) });
+  const open = (timeout?: number) => launch(web({ app: { url } }), { cwd: mkdtempSync(path.join(tmpdir(), 'e2e-web-launch-')), ...(timeout === undefined ? {} : { timeout }) });
+
+  it('allows test reads after a local page escapes its directory but withholds the screen from agents', async () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'e2e-file-site-'));
+    try {
+      const index = path.join(root, 'site', 'index.html');
+      mkdirSync(path.dirname(index));
+      writeFileSync(index, '<a href="../outside.html">Open file</a>');
+      writeFileSync(path.join(root, 'outside.html'), '<h1>Private file</h1>');
+      const engine = web({ app: { url: pathToFileURL(index).href } });
+      await using context = await launch(engine, {
+        agents: { default: { executor: { name: 'reader', runStep: async (step) => {
+          await step.observe();
+          return { status: 'passed', summary: 'read' };
+        } } } },
+      });
+      await context.app.open();
+      expect(context.app.baseUrl).toBe(pathToFileURL(index).href);
+      await context.screen.getByRole('link', { name: 'Open file' }).tap();
+      await expect.poll(() => context.screen.tree()).toContain('Private file');
+      await expect(context.agent.act('Read this screen')).rejects.toMatchObject({ code: 'POLICY_DENIED' });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 
   it('shares a browser while keeping viewport, locale and time zone local to each launch', async () => {
     const defaults = { locale: 'en-US', timezoneId: 'UTC', viewport: { width: 1024, height: 768 } };
     const options = { locale: 'pl-PL', timezoneId: 'Europe/Warsaw', viewport: { width: 390, height: 844 } };
-    const engine = web(defaults);
-    await using prepared = prepare(engine, { app: { url } });
+    const engine = web({ ...defaults, app: { url } });
+    await using prepared = prepare(engine);
     await using alice = await launch(prepared, { name: 'alice', overrides: options });
     await expect(launch(prepared, { overrides: { locale: '!!' } })).rejects.toMatchObject({
       code: 'INVALID_ARGUMENT', message: expect.stringContaining('web launch overrides'),
@@ -72,12 +97,12 @@ describe('a web context launch() opened', { timeout: 60_000 }, () => {
 
   it('redacts configured secrets in override validation errors', async () => {
     const token = 'not_a_locale_12345';
-    const client = launch(web(), { app: { url }, secrets: { TOKEN: token }, overrides: { locale: token } });
+    const client = launch(web({ app: { url } }), { secrets: { TOKEN: token }, overrides: { locale: token } });
     await expect(client).rejects.toMatchObject({ code: 'INVALID_ARGUMENT', message: expect.not.stringContaining(token) });
   });
 
   it.each([true, false])('closes only the dedicated browser with its client (dedicatedProcess default %s)', async (dedicatedProcess) => {
-    await using prepared = prepare(web({ dedicatedProcess }), { app: { url } });
+    await using prepared = prepare(web({ dedicatedProcess, app: { url } }));
     await using first = await launch(prepared);
     await using second = await launch(prepared, { overrides: { dedicatedProcess: !dedicatedProcess } });
     const [privateClient, sharedClient] = dedicatedProcess ? [first, second] : [second, first];
@@ -123,7 +148,7 @@ describe('a web context launch() opened', { timeout: 60_000 }, () => {
   });
 
   it('opens and navigates past a stalled image and hides unrecognized key text', async () => {
-    await using context = await launch(web(), { app: { url: `${url}/stalled` } });
+    await using context = await launch(web({ app: { url: `${url}/stalled` } }));
     await context.app.open({ timeout: 5_000 });
     expect(await context.screen.title()).toBe('Ready');
     await context.screen.navigate('/stalled', { timeout: 5_000 });

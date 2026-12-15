@@ -83,7 +83,7 @@ These calls fail with `POLICY_DENIED`.
 | --- | --- |
 | Navigation to any scheme but `http:` and `https:`, other than `about:blank` | `file:`, `data:`, `javascript:`, and wrappers such as `view-source:file:` would load local or inline content. |
 | A `request` call to any scheme but `http:` and `https:`, `about:blank` included | It sends an HTTP request; nothing else has an answer to read. |
-| On a target whose `app.url` is a file: navigation to a file outside that file's directory, or to a directory | The agent could open any file you can read, and carry it to an http(s) address. |
+| On an engine whose `app.url` is a file: navigation to a file outside that file's directory, or to a directory | The agent could open any file you can read, and carry it to an http(s) address. |
 | On such a target: an agent step's observation once the page itself has gone to a file outside the directory, or to a directory | The screen is withheld from the model, the trace, and the failure evidence. |
 | A malformed URL | Nothing is repaired. |
 | A `Secret` reaching a JSON sink | Handles carry no value, and no value may be serialized. |
@@ -210,36 +210,37 @@ test credentials, and treat screenshots like [videos](#where-redaction-stops).
 
 ### Secrets in `app.basicAuth`
 
-The password in `app.basicAuth`, a `secrets.get(name)` handle or a plain
-string, isn't a fill.
+The password in `app.basicAuth` is a plain string the engine sends, not a
+fill and not a `secrets.get()` handle. e2e redacts it only when the same
+value is a static entry in `secrets`:
 
 ```ts title="e2e.config.ts"
 import type { E2EConfig } from 'e2e';
-import { secrets } from 'e2e';
 import { web } from '@e2e-dev/web';
+
+const previewPassword = process.env.PREVIEW_PASSWORD ?? '';
 
 export default {
   targets: [
     {
-      engine: web(),
-      app: {
-        url: 'https://staging.example.com',
-        basicAuth: { username: 'preview', password: secrets.get('previewPassword') },
-      },
+      engine: web({
+        app: {
+          url: 'https://staging.example.com',
+          basicAuth: { username: 'preview', password: previewPassword },
+        },
+      }),
     },
   ],
-  secrets: { previewPassword: () => process.env.PREVIEW_PASSWORD ?? '' },
+  secrets: { previewPassword },
 } satisfies E2EConfig;
 ```
 
-- The runner resolves it on the host when each test's context opens and
-  hands the engine the value.
-- It registers the value for redaction, together with what the engine
-  derives from it. A plain string is registered at config load as
-  `<target>.basicAuth.password`. For basic auth, that is the base64 `user:password` in the
-  `Authorization` header.
-- It's redacted from reports, `screen-at-failure.txt`, trace pages, what the
-  model and an `e2e mcp` session read, and text downloads.
+- A static entry is registered at config load, so the password is redacted
+  from reports, `screen-at-failure.txt`, trace pages, what the model and an
+  `e2e mcp` session read, and text downloads. A provider function runs only
+  for a fill, so it doesn't cover the password.
+- The base64 `user:password` of the `Authorization` header isn't a
+  registered value. A page that echoes its request headers shows it.
 - Screenshots and the model's pixels stay on. A page that shows the password
   on screen isn't masked in pixels.
 
@@ -451,7 +452,7 @@ Cache entries replay actions without a model and aren't signed.
 | Tool inputs | Before calling `execute`, e2e checks the stored input against the tool's `inputSchema` and passes that input unchanged. Anyone who edits a cache entry can choose any input the schema accepts, and on hand-off the tool's output reaches the agent. Review changes to committed cache entries like test code. |
 | Secret fills | Store a name and authorize the fill again on replay. |
 | Agent | An entry recorded by one agent never replays for another. |
-| Start screen | An entry that doesn't start with a navigation replays only on the route where it was recorded: the same path and query, with generated ids ignored. A route on the app's own origin matches on any deployment that shares `app.identity`. A route on another origin keeps that origin. See [Caching](/cache). |
+| Start screen | An entry that doesn't start with a navigation replays only on the route where it was recorded: the same path and query, with generated ids ignored. A route on the app's own origin matches on any deployment that shares the target's `identity`. A route on another origin keeps that origin. See [Caching](/cache). |
 | CI | A cache mode you didn't set becomes `read-only`, unless you configure a `cache.store`. |
 | Git | `e2e init` ignores `.e2e/cache/`. If you [commit recordings](/cache#commit-the-replay-cache), review their actions and typed values. |
 | `cache.store` | Receives every recorded entry and supplies every replayed one. What comes back is validated again. |

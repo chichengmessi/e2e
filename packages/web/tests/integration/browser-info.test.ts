@@ -13,7 +13,7 @@ import type { BrowserName, WebEngine, WebOptions } from '../../src/index.ts';
 import type { PlaywrightSurface } from '../../src/surface.ts';
 import { startFixtureApp, type FixtureApp } from '../helpers/fixture-app.ts';
 import { closeRemoteChrome, launchRemoteChrome, type RemoteChrome } from '../helpers/cdp-host.ts';
-import { appAt, driverOf, call, openHandle, startWorker, testStep, type OpenedHandle, type Driver } from '../helpers/harness.ts';
+import { driverOf, call, openHandle, startWorker, testStep, type OpenedHandle, type Driver } from '../helpers/harness.ts';
 import type { WebWorker } from '../../src/worker.ts';
 
 /** What the page itself knows of its browser's version: the full one on Chromium, the user agent's elsewhere. */
@@ -52,7 +52,7 @@ function fixtureOf(handle: PlaywrightSurface): Driver {
 
 /** Runs `body` on one handle of a worker of an engine built from `options`, then disposes the worker. */
 async function withBrowser(options: WebOptions, body: (browser: Driver, running: Running) => Promise<void>): Promise<void> {
-  const { engine, worker } = await startWorker(options, { app: appAt(`${app.url}/`) });
+  const { engine, worker } = await startWorker({ app: { url: `${app.url}/` }, ...options });
   try {
     const opened = await openHandle(worker);
     try {

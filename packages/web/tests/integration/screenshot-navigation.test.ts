@@ -11,7 +11,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { Page } from 'playwright-core';
 import type { PlaywrightSurface } from '../../src/surface.ts';
 import { blobBytes, decodePng } from '../helpers/png.ts';
-import { appAt, call, openHandle, startWorker, type OpenedHandle } from '../helpers/harness.ts';
+import { call, openHandle, startWorker, type OpenedHandle } from '../helpers/harness.ts';
 import type { WebWorker } from '../../src/worker.ts';
 
 // Caret cleanup awaits a frame evaluate before a capture rejection reaches the
@@ -57,7 +57,7 @@ describe('surface.screenshot while navigating', () => {
 
   beforeAll(async () => {
     ({ server, origin } = await startHoppingServer());
-    ({ worker } = await startWorker({ viewport: { width: 320, height: 200 } }, { app: appAt(`${origin}/`) }));
+    ({ worker } = await startWorker({ app: { url: `${origin}/` }, viewport: { width: 320, height: 200 } }));
   });
 
   beforeEach(async () => {

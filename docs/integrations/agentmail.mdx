@@ -54,15 +54,13 @@ export default defineConfig({
   targets: [
     {
       name: 'web',
-      engine: web(),
-      app: {
-        url: 'http://127.0.0.1:0',
-        command: {
-          executable: 'node',
-          args: ['app/server.mjs'],
-          env: { PORT: '{port}' },
-        },
+      engine: web({ app: { url: 'http://127.0.0.1:3000' } }),
+      command: {
+        executable: 'node',
+        args: ['app/server.mjs'],
+        env: { PORT: '3000' },
       },
+      readyUrl: 'http://127.0.0.1:3000',
     },
   ],
 });
@@ -70,7 +68,7 @@ export default defineConfig({
 
 Our app still sends the email through its own provider. If it reads that
 provider's key from the environment, we pass the key to it with
-[`inheritEnv`](/reference/config#command) on `app.command` and register it with `registerProviderKey` too.
+[`inheritEnv`](/reference/config#command) on the target's `command` and register it with `registerProviderKey` too.
 
 ## Create an inbox and read the email
 

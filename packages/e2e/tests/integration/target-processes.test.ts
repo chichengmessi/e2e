@@ -2,7 +2,6 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { RunEvent } from '../../src/run/events.ts';
-import type { TargetApp } from '../../src/types/project.ts';
 import type { Target } from '../../src/types/project.ts';
 import { createFakeEngine } from '../helpers/fake-engine.ts';
 import { freePort } from '../helpers/free-port.ts';
@@ -19,15 +18,17 @@ test('selected test', async () => {});
 
 /** Two targets sharing one app command and a third whose command must stay stopped. */
 function targets(port: number): Target[] {
-  const app: TargetApp = { url: `http://127.0.0.1:${port}`, command: { executable: process.execPath, args: ['server.cjs', String(port)] } };
+  const url = `http://127.0.0.1:${port}`;
+  const shared: Pick<Target, 'command' | 'readyUrl'> = { readyUrl: url, command: { executable: process.execPath, args: ['server.cjs', String(port)] } };
   return [
     {
       name: 'unused',
-      engine: createFakeEngine().engine,
-      app: { url: 'http://127.0.0.1:1', command: { executable: process.execPath, args: ['service.cjs', 'unused-command'] } },
+      engine: createFakeEngine({ app: { url: 'http://127.0.0.1:1' } }).engine,
+      readyUrl: 'http://127.0.0.1:1',
+      command: { executable: process.execPath, args: ['service.cjs', 'unused-command'] },
     },
-    { name: 'selected-a', engine: createFakeEngine().engine, app },
-    { name: 'selected-b', engine: createFakeEngine().engine, app },
+    { name: 'selected-a', engine: createFakeEngine({ app: { url } }).engine, ...shared },
+    { name: 'selected-b', engine: createFakeEngine({ app: { url } }).engine, ...shared },
   ];
 }
 
@@ -88,11 +89,11 @@ describe('target process selection', () => {
     const script = `require('node:fs').writeFileSync('inherited.txt', String(process.env.E2E_TEST_RUN_VALUE));
 require('node:http').createServer((_request, response) => response.end('ready')).listen(${port}, '127.0.0.1');`;
     const url = `http://127.0.0.1:${port}`;
-    const app: TargetApp = { url, command: { executable: process.execPath, args: ['-e', script], inheritEnv: ['E2E_TEST_RUN_VALUE'] } };
+    const command: Target['command'] = { executable: process.execPath, args: ['-e', script], inheritEnv: ['E2E_TEST_RUN_VALUE'] };
     try {
       const outcome = await runExisting(project, {
         appUrl: url,
-        config: { targets: [{ name: 'fake', engine: createFakeEngine().engine, app }] },
+        config: { targets: [{ name: 'fake', engine: createFakeEngine({ app: { url } }).engine, readyUrl: url, command }] },
         runOptions: { env: { ...process.env, CI: '', E2E_TEST_RUN_VALUE: 'per-run' } },
       });
       expect(outcome.report.run.errors).toEqual([]);

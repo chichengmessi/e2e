@@ -33,7 +33,7 @@ import { APICallError } from 'ai';
 import { openrouter } from '@openrouter/ai-sdk-provider';
 import type { E2EConfig } from 'e2e';
 import { defineEngine } from 'e2e/engine';
-import { createFakeEngine, FAKE_APP } from '../../helpers/fake-engine.ts';
+import { createFakeEngine } from '../../helpers/fake-engine.ts';
 import { createScriptedInstance, scriptedResult } from '../../helpers/scripted-model.ts';
 
 const checked = defineEngine({
@@ -81,8 +81,8 @@ export default {
   tests: 'tests/**/*.e2e.ts',
   secrets: { 'stripe-key': 'sk_live_generic_4242' },
   targets: [
-    { name: 'checked', engine: checked, app: FAKE_APP },
-    { name: 'plain', engine: createFakeEngine({}).engine, app: FAKE_APP },
+    { name: 'checked', engine: checked },
+    { name: 'plain', engine: createFakeEngine({}).engine },
   ],
   ${agents}
 } satisfies E2EConfig;
@@ -170,17 +170,15 @@ export default defineConfig({
   targets: [
     {
       name: 'plain',
-      engine: createFakeEngine({}).engine,
-      app: {
-        url: 'http://127.0.0.1:4000',
-        command: {
-          executable: 'node',
-          env: () => {
-            appendFileSync('events.log', 'env\\n');
-            return {};
-          },
+      engine: createFakeEngine({ app: { url: 'http://127.0.0.1:4000' } }).engine,
+      command: {
+        executable: 'node',
+        env: () => {
+          appendFileSync('events.log', 'env\\n');
+          return {};
         },
       },
+      readyUrl: 'http://127.0.0.1:4000',
     },
   ],
 });

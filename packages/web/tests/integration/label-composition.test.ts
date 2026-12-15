@@ -11,7 +11,7 @@ import type { EngineCall, LocatorExpression, TextPattern } from '@e2e-dev/core/e
 import type { WebEngine } from '../../src/index.ts';
 import type { PlaywrightSurface } from '../../src/surface.ts';
 import { startFixtureApp, type FixtureApp } from '../helpers/fixture-app.ts';
-import { appAt, call, openHandle, startWorker, type OpenedHandle } from '../helpers/harness.ts';
+import { call, openHandle, startWorker, type OpenedHandle } from '../helpers/harness.ts';
 import type { WebWorker } from '../../src/worker.ts';
 
 function operation(): EngineCall {
@@ -44,7 +44,7 @@ interface Booted {
 }
 
 async function boot(app: FixtureApp): Promise<Booted> {
-  const { engine, worker } = await startWorker({}, { app: appAt(undefined, { site: new URL(app.url).hostname }) });
+  const { engine, worker } = await startWorker({ app: { url: app.url } });
   return { engine, worker, opened: await openHandle(worker) };
 }
 

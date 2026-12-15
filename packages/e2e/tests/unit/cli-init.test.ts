@@ -133,8 +133,8 @@ describe('e2e init', () => {
     expect(read('e2e.config.ts')).toContain("model: gateway('openai/gpt-6-luna-fast'),");
     expect(read('e2e.config.ts')).toContain('// The Vercel AI Gateway serves the model id and reads AI_GATEWAY_API_KEY, or the OIDC token of a linked Vercel project.');
     expect(read('tests/example.e2e.ts')).toContain('// With the model key in the environment, uncomment:');
-    expect(read('e2e.config.ts')).toContain("engine: web(),\n    app: {\n      url: process.env.APP_URL ?? 'http://localhost:3000',");
-    expect(read('e2e.config.ts')).toContain('// command: {');
+    expect(read('e2e.config.ts')).toContain("engine: web({ app: { url: process.env.APP_URL ?? 'http://localhost:3000' } }),");
+    expect(read('e2e.config.ts')).toContain("// command: { executable: 'npm', args: ['run', 'dev'] },\n    // readyUrl: 'http://localhost:3000',");
     expect(read('e2e.config.ts')).toContain("import { defineConfig } from 'e2e';");
     expect(read('e2e.config.ts')).toContain('export default defineConfig({');
     expect(read('tests/e2e-fixtures.ts')).toBe(`import { createTest } from 'e2e';
@@ -302,11 +302,11 @@ export const { describe, beforeEach, afterEach, beforeAll, afterAll } = test;
     expect(clack.text).not.toHaveBeenCalled();
     expect(read('e2e.config.ts').includes('@e2e-dev/web')).toBe(engine === 'web');
     expect(read('e2e.config.ts').includes('@e2e-dev/mobile')).toBe(device);
-    expect(read('e2e.config.ts').includes("engine: electron(), app: { appPath: '.' }")).toBe(engine === 'electron');
+    expect(read('e2e.config.ts').includes("engine: electron({ app: { appPath: '.' } })")).toBe(engine === 'electron');
     // The scaffold uses no deprecated member: windows are the context's screens.
     expect(read('tests/example.e2e.ts').includes('expect((await context.screens()).length).toBeGreaterThan(0);')).toBe(engine === 'electron');
     expect(read('tests/example.e2e.ts')).not.toContain('windows()');
-    expect(read('e2e.config.ts').includes("{ name: 'macos', engine: desktop(), app: { bundleId: 'com.apple.calculator' } }")).toBe(engine === 'desktop');
+    expect(read('e2e.config.ts').includes("{ name: 'macos', engine: desktop({ app: { bundleId: 'com.apple.calculator' } }) }")).toBe(engine === 'desktop');
     expect(read('tests/e2e-fixtures.ts')).toContain('export const test = createTest(config);');
     expect(read('tests/example.e2e.ts')).toContain("import { expect } from 'e2e';");
     expect(read('tests/example.e2e.ts')).toContain("import { test } from './e2e-fixtures.js';");
@@ -341,7 +341,7 @@ export const { describe, beforeEach, afterEach, beforeAll, afterAll } = test;
         expect.objectContaining({ value: 'desktop', label: 'Desktop', hint: 'macOS' }),
       ],
     }));
-    expect(read('e2e.config.ts')).toContain(`engine: mobile({ platform: '${platform}' }), app: { bundleId: '${app}' }`);
+    expect(read('e2e.config.ts')).toContain(`engine: mobile({ platform: '${platform}', app: { bundleId: '${app}' } })`);
     expect(read('tests/example.e2e.ts')).toContain(label);
   });
 
@@ -349,7 +349,7 @@ export const { describe, beforeEach, afterEach, beforeAll, afterAll } = test;
     vi.spyOn(os, 'platform').mockReturnValue('linux');
     expect(await init(dir, { yes: true, engines: ['web', 'desktop'] })).toMatchObject({ exitCode: 0, engine: 'web,desktop' });
     expect(output()).toContain('Desktop does not run on this operating system: pick the other targets here with --target');
-    expect(read('e2e.config.ts')).toContain("engine: desktop(), app: { bundleId: 'com.apple.calculator' }");
+    expect(read('e2e.config.ts')).toContain("engine: desktop({ app: { bundleId: 'com.apple.calculator' } })");
 
     vi.spyOn(os, 'platform').mockReturnValue('darwin');
     const mac = mkdtempSync(path.join(os.tmpdir(), 'e2e-init-desktop-mac-'));
@@ -372,15 +372,13 @@ export const { describe, beforeEach, afterEach, beforeAll, afterAll } = test;
     expect(read('e2e.config.ts')).toContain("import { web } from '@e2e-dev/web';\nimport { mobile } from '@e2e-dev/mobile';\n");
     expect(read('e2e.config.ts')).toContain(`  targets: [
     {
-      engine: web(),
-      app: {
-        url: process.env.APP_URL ?? 'http://localhost:3000',
-        // Or let the runner start the dev server:
-        // command: { executable: 'npm', args: ['run', 'dev'] },
-      },
+      engine: web({ app: { url: process.env.APP_URL ?? 'http://localhost:3000' } }),
+      // Or let the runner start the dev server:
+      // command: { executable: 'npm', args: ['run', 'dev'] },
+      // readyUrl: 'http://localhost:3000',
     },
     // Replace Settings with your app's bundle id.
-    { name: 'ios', engine: mobile({ platform: 'ios' }), app: { bundleId: 'Settings' } },
+    { name: 'ios', engine: mobile({ platform: 'ios', app: { bundleId: 'Settings' } }) },
   ],
   workers: 1,
 }`);
@@ -1124,7 +1122,7 @@ export const { describe, beforeEach, afterEach, beforeAll, afterAll } = test;
       ['no gateway was chosen', ['web'], 'none', true, 'Next: add a model to agents in e2e.config.ts, then APP_URL='],
       ['the mobile target is a placeholder', ['mobile'], 'vercel', true, `Next: point the mobile target in e2e.config.ts at your app, then npm exec -- ${quoted}`],
       ['the macOS target is a placeholder', ['desktop'], 'vercel', true, `Next: point the macos target in e2e.config.ts at your app, then npm exec -- ${quoted}`],
-      ['the Electron and macOS targets are placeholders', ['electron', 'desktop'], 'vercel', true, `Next: point app.appPath in e2e.config.ts at your Electron app, then point the macos target in e2e.config.ts at your app, then npm exec -- ${quoted}`],
+      ['the Electron and macOS targets are placeholders', ['electron', 'desktop'], 'vercel', true, `Next: point the electron engine's app.appPath in e2e.config.ts at your Electron app, then point the macos target in e2e.config.ts at your app, then npm exec -- ${quoted}`],
     ])('ends the Next line with the command and is not ready when %s', async (_case, engines, gateway, install, next) => {
       answers.engines = engines;
       vi.mocked(clack.select).mockResolvedValueOnce(gateway);
@@ -2045,15 +2043,13 @@ const ci = !['', '0', 'false'].includes(process.env.CI?.trim().toLowerCase() ?? 
 
 export default defineConfig({`);
       expect(read('e2e.config.ts')).toContain(`  targets: [{
-    engine: web(),
-    app: {
-      url: 'http://localhost:3000',
-      // Next.js: the dev server here, or one you already started on that port.
-      // CI serves the production build: run \`npm run build\` before \`e2e run\`.
-      command: ci
-        ? { executable: 'npm', args: ['run', 'start'] }
-        : { executable: 'npm', args: ['run', 'dev'], reuseExisting: true },
-    },
+    engine: web({ app: { url: 'http://localhost:3000' } }),
+    // Next.js: the dev server here, or one you already started on that port.
+    // CI serves the production build: run \`npm run build\` before \`e2e run\`.
+    command: ci
+      ? { executable: 'npm', args: ['run', 'start'] }
+      : { executable: 'npm', args: ['run', 'dev'], reuseExisting: true },
+    readyUrl: 'http://localhost:3000',
   }],`);
       expect(read('e2e.config.ts')).not.toContain('APP_URL');
       expect(output()).toContain('Found Next.js: the web target starts npm run dev on http://localhost:3000, and npm run start in CI after npm run build');
@@ -2064,9 +2060,10 @@ export default defineConfig({`);
     it('starts next dev in CI too when start serves on another port', async () => {
       nextApp({ dev: 'next dev -p 3100', build: 'next build', start: 'next start' });
       expect((await init(dir, { yes: true })).exitCode).toBe(0);
-      expect(read('e2e.config.ts')).toContain(`      url: 'http://localhost:3100',
-      // The runner starts the Next.js dev server, or uses one you already started on that port.
-      command: { executable: 'npm', args: ['run', 'dev'], reuseExisting: true },`);
+      expect(read('e2e.config.ts')).toContain(`    engine: web({ app: { url: 'http://localhost:3100' } }),
+    // The runner starts the Next.js dev server, or uses one you already started on that port.
+    command: { executable: 'npm', args: ['run', 'dev'], reuseExisting: true },
+    readyUrl: 'http://localhost:3100',`);
       expect(read('e2e.config.ts')).not.toContain('const ci');
       expect(output()).toContain('Found Next.js: the web target starts npm run dev on http://localhost:3100\n');
     });
@@ -2074,8 +2071,8 @@ export default defineConfig({`);
     it('keeps the placeholder target and says why when it cannot start the app', async () => {
       nextApp({ build: 'next build', start: 'next start' });
       expect((await init(dir, { yes: true })).exitCode).toBe(0);
-      expect(read('e2e.config.ts')).toContain("url: process.env.APP_URL ?? 'http://localhost:3000',");
-      expect(output()).toContain('Found Next.js, but package.json has no dev script; set app.url and app.command in e2e.config.ts, see https://e2e.com/docs/frameworks/nextjs');
+      expect(read('e2e.config.ts')).toContain("engine: web({ app: { url: process.env.APP_URL ?? 'http://localhost:3000' } }),");
+      expect(output()).toContain("Found Next.js, but package.json has no dev script; set the web engine's app.url and the target's command and readyUrl in e2e.config.ts, see https://e2e.com/docs/frameworks/nextjs");
       expect(output()).toContain('APP_URL=http://localhost:3000 npm run test:e2e');
     });
 
@@ -2103,12 +2100,10 @@ export default defineConfig({`);
 export default {
   targets: [{
     engine,
-    app: {
-      url: 'http://localhost:3000',
-      command: ci
-        ? { executable: 'npm', args: ['run', 'start'] }
-        : { executable: 'npm', args: ['run', 'dev'], reuseExisting: true },
-    },
+    command: ci
+      ? { executable: 'npm', args: ['run', 'start'] }
+      : { executable: 'npm', args: ['run', 'dev'], reuseExisting: true },
+    readyUrl: 'http://localhost:3000',
   }],
 };
 `);
@@ -2123,10 +2118,8 @@ export default {
 export default {
   targets: [{
     engine,
-    app: {
-      url: ci ? 'http://localhost:3000' : 'http://localhost:3100',
-      command: ci ? { executable: 'npm', args: ['run', 'start'] } : { executable: 'npm', args: ['run', 'dev'] },
-    },
+    command: ci ? { executable: 'npm', args: ['run', 'start'] } : { executable: 'npm', args: ['run', 'dev'] },
+    readyUrl: ci ? 'http://localhost:3000' : 'http://localhost:3100',
   }],
 };
 `);
@@ -2138,7 +2131,7 @@ export default {
     it('builds nothing for an existing config that runs only next dev', async () => {
       nextApp(undefined, { devDependencies: { '@e2e-dev/web': '*' } });
       writeFileSync(path.join(dir, 'e2e.config.ts'), `${WEB_ENGINE}export default {
-  targets: [{ engine, app: { url: 'http://localhost:3000', command: { executable: 'npm', args: ['run', 'dev'] } } }],
+  targets: [{ engine, command: { executable: 'npm', args: ['run', 'dev'] }, readyUrl: 'http://localhost:3000' }],
 };
 `);
       expect((await init(dir, { yes: true, ci: 'github-actions' })).exitCode).toBe(0);
@@ -2163,12 +2156,10 @@ export default {
       viteApp();
       expect((await init(dir, { yes: true })).exitCode).toBe(0);
       expect(read('e2e.config.ts')).toContain(`  targets: [{
-    engine: web(),
-    app: {
-      url: 'http://localhost:5173',
-      // The runner starts the Vite dev server, or uses one you already started on that port.
-      command: { executable: 'npm', args: ['run', 'dev'], reuseExisting: true },
-    },
+    engine: web({ app: { url: 'http://localhost:5173' } }),
+    // The runner starts the Vite dev server, or uses one you already started on that port.
+    command: { executable: 'npm', args: ['run', 'dev'], reuseExisting: true },
+    readyUrl: 'http://localhost:5173',
   }],`);
       expect(read('e2e.config.ts')).not.toContain('const ci');
       expect(read('e2e.config.ts')).not.toContain('APP_URL');
@@ -2194,8 +2185,8 @@ export default {
       expect(read(workflow)).toContain('AI_GATEWAY_API_KEY: ${{ secrets.AI_GATEWAY_API_KEY }}');
       expect(output()).toContain(`Created ${workflow} (GitHub Actions)`);
       expect(output()).toContain('add it with gh secret set AI_GATEWAY_API_KEY');
-      // The new config leaves app.command commented out, so nothing would start the app on the runner.
-      expect(output()).toContain('Nothing starts the app in CI: set app.command in e2e.config.ts');
+      // The new config leaves command commented out, so nothing would start the app on the runner.
+      expect(output()).toContain("Nothing starts the app in CI: set the target's command in e2e.config.ts");
     });
 
     it('writes none under --yes alone, and none over an existing workflow', async () => {
@@ -2251,7 +2242,7 @@ export default {
       expect(read(workflow)).toContain(`npx e2e run --target ${platform} --workers 1 --reporter list,junit`);
       // Not an Expo or React Native project, so the build is the user's to write.
       expect(output()).toContain(`The ${label} job's build step is a placeholder that fails`);
-      // app.command starts a web app; a phone job installs its build.
+      // command starts a web app; a phone job installs its build.
       expect(output()).not.toContain('Nothing starts the app in CI');
     });
 
@@ -2346,7 +2337,7 @@ export default {
       writeFileSync(path.join(dir, 'e2e.config.ts'), [
         "import { openrouter } from '@openrouter/ai-sdk-provider';",
         WEB_ENGINE,
-        "export default { model: openrouter, targets: [{ engine, app: { url: 'http://localhost:3100', command: { executable: 'npm', args: ['run', 'dev'] } } }] };",
+        "export default { model: openrouter, targets: [{ engine, command: { executable: 'npm', args: ['run', 'dev'] }, readyUrl: 'http://localhost:3100' }] };",
         '',
       ].join('\n'));
       expect((await init(dir, { yes: true, ci: 'github-actions' })).exitCode).toBe(0);

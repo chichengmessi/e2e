@@ -8,6 +8,7 @@
  * Re-exports the contract vocabulary so internal modules import one path.
  */
 
+import type { NormalizedBaseUrl } from '../internal/urls.ts';
 import type {
   EngineCall,
   LocatorAction,
@@ -169,6 +170,7 @@ export type Observation = ObservationMetadata & (
 
 /** Capture identity and geometry, independent of whether semantic evidence exists. */
 interface ObservationMetadata {
+  readonly withheld?: string;
   /** Stable viewport action reference; it is not evidence that semantic nodes were captured. */
   readonly root: NodeRef;
   /** Where the surface was when captured, when the platform has a location. */
@@ -322,6 +324,8 @@ export interface EnvironmentFacts {
  * it opens: before that, every set below is empty and every flag false.
  */
 export interface TargetSession {
+  readonly baseUrl: NormalizedBaseUrl | undefined;
+  readonly allowPixels: boolean;
   /** Grammar verbs the engine can honor, derived from its declared action kinds and hooks. */
   readonly verbs: ReadonlySet<GrammarVerb>;
   /** Action kinds the engine declared for `perform`; empty without the actions capability. */

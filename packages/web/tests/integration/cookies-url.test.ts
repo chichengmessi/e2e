@@ -11,10 +11,10 @@ import path from 'node:path';
 import { firefox, webkit } from 'playwright-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { BrowserName } from '../../src/index.ts';
-import { appAt, driverOf, openHandle, startWorker, type OpenedHandle, type Driver } from '../helpers/harness.ts';
+import { driverOf, openHandle, startWorker, type OpenedHandle, type Driver } from '../helpers/harness.ts';
 import type { WebWorker } from '../../src/worker.ts';
 
-const BASE = 'http://app.example/';
+const BASE = 'https://app.example/';
 
 const browsers: readonly { name: BrowserName; installed: boolean }[] = [
   { name: 'chromium', installed: true },
@@ -30,7 +30,7 @@ describe.each(browsers)('context.cookies(urls) in $name', ({ name, installed }) 
 
   beforeAll(async () => {
     if (!installed) return;
-    ({ worker } = await startWorker({ browser: name }, { projectRoot, app: appAt(BASE) }));
+    ({ worker } = await startWorker({ app: { url: BASE }, browser: name }, { projectRoot }));
     opened = await openHandle(worker);
     await opened.handle.ensurePage();
     browser = driverOf(opened.handle);
@@ -55,15 +55,15 @@ describe.each(browsers)('context.cookies(urls) in $name', ({ name, installed }) 
 
   it.skipIf(!installed).each<[string, string | readonly string[] | undefined, string[]]>([
     ['every cookie without a URL', undefined, ['admin', 'api', 'host', 'local', 'other', 'secure', 'site']],
-    ['a relative URL resolves against the base URL', '/', ['host', 'site']],
-    ['a path cookie under its path', '/admin/users?page=2', ['admin', 'host', 'site']],
-    ['no path cookie for a path that only shares its prefix', '/administrator', ['host', 'site']],
-    ['a Secure cookie over https', 'https://app.example/', ['host', 'secure', 'site']],
+    ['a relative URL resolves against the base URL', '/', ['host', 'secure', 'site']],
+    ['a path cookie under its path', '/admin/users?page=2', ['admin', 'host', 'secure', 'site']],
+    ['no path cookie for a path that only shares its prefix', '/administrator', ['host', 'secure', 'site']],
+    ['no Secure cookie over http', 'http://app.example/', ['host', 'site']],
     ['a Secure cookie over http on localhost', 'http://localhost:3000/', ['local']],
     ['a subdomain gets the domain cookie, not the host-only one', 'http://api.app.example/', ['api', 'site']],
     ['another domain gets only its own', 'http://other.example/', ['other']],
     ['a parent domain gets none of its subdomain\'s', 'http://example/', []],
-    ['several URLs union', ['http://other.example/', '/admin'], ['admin', 'host', 'other', 'site']],
+    ['several URLs union', ['http://other.example/', '/admin'], ['admin', 'host', 'other', 'secure', 'site']],
     ['an empty list matches nothing', [], []],
   ])('%s', async (_title, urls, expected) => {
     expect((await browser.cookies(urls)).map((cookie) => cookie.name).toSorted()).toEqual(expected);

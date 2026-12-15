@@ -1,5 +1,5 @@
 /**
- * The app commands a run owns, gathered from every target's `app`.
+ * The app commands a run owns, gathered from every target's `command`.
  * Declarations are deduplicated across targets, so two browsers on one dev
  * server share one process.
  */
@@ -14,7 +14,7 @@ export interface DeclaredCommand {
   readonly command: SpawnedCommand;
   /** The readiness probe of the first declaring target; a shared server is up when it answers. */
   readonly readyUrl: string;
-  /** The command's identity: how it spawns, not where it is probed. A URL declared with port 0 spawns with its allocated port, so each allocation is its own. */
+  /** The command's identity: how it spawns, not where it is probed. */
   readonly key: string;
   /** Every target whose work depends on this command. */
   readonly targetNames: readonly string[];
@@ -29,7 +29,7 @@ export function declaredCommands(targets: readonly ResolvedTarget[], envs: Reado
   const commands = new Map<string, DeclaredCommand & { targetNames: string[] }>();
 
   for (const target of targets) {
-    const { command: declared, readyUrl } = target.app;
+    const { command: declared, readyUrl } = target;
 
     if (declared === undefined || readyUrl === undefined) {
       continue;

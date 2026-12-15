@@ -1,7 +1,6 @@
 /** report-1 document construction. */
 
 import path from 'node:path';
-import { isFileApp } from '@e2e-dev/core/lib/config/app';
 import { BLOCKABLE_CODES } from '@e2e-dev/core/lib/agent/executor';
 import { DEFAULT_LIMITS } from '@e2e-dev/core/lib/config/agent';
 import type { ResolvedConfig, ResolvedLimits, ResolvedTarget } from '../config/project.ts';
@@ -418,8 +417,6 @@ export interface ReportTarget {
   id: string;
   index: number;
   platform: string;
-  /** Origin of the target's declared app URL; absent for a surface without one. */
-  baseOrigin?: string;
   environment: string;
   engine: { name: string; version: string };
 }
@@ -718,9 +715,7 @@ function serializeTarget(target: ResolvedTarget): ReportTarget {
       id: target.name,
       index: target.index,
       platform: target.platform,
-      // A file has no origin: the field is left out, as for a target with no URL.
-      baseOrigin: isFileApp(target.app) ? undefined : target.app.base?.origin,
-      environment: target.app.environment,
+      environment: target.environment,
     }),
     engine: { name: target.engine.name, version: target.engine.version },
   };

@@ -17,7 +17,7 @@ import type { Page } from 'playwright-core';
 import { EngineError } from '@e2e-dev/core/engine';
 import { readThroughNavigation, throughNavigation } from '../../src/navigation-reads.ts';
 import type { WebWorker } from '../../src/worker.ts';
-import { appAt, call, openHandle, startWorker, type OpenedHandle } from '../helpers/harness.ts';
+import { call, openHandle, startWorker, type OpenedHandle } from '../helpers/harness.ts';
 
 /** The race Playwright reports when the document a read runs in is replaced. */
 const RACE = 'page.evaluate: Execution context was destroyed, most likely because of a navigation';
@@ -81,7 +81,7 @@ describe('readThroughNavigation', () => {
 
   beforeAll(async () => {
     ({ server, origin } = await startServer());
-    ({ worker } = await startWorker({ viewport: { width: 320, height: 200 } }, { app: appAt(`${origin}/`) }));
+    ({ worker } = await startWorker({ app: { url: `${origin}/` }, viewport: { width: 320, height: 200 } }));
   });
 
   beforeEach(async () => {

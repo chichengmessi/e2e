@@ -4,7 +4,7 @@ import { expect, it } from 'vitest';
 import type { SemanticNode } from '@e2e-dev/core/engine';
 import { web, surfaceOf } from '../../src/index.ts';
 import type { PlaywrightSurface } from '../../src/surface.ts';
-import { appAt, call, openHandle, startWorker, type OpenedHandle } from '../helpers/harness.ts';
+import { call, openHandle, startWorker, type OpenedHandle } from '../helpers/harness.ts';
 import type { WebWorker } from '../../src/worker.ts';
 
 /** Every node of a tree, including nested documents. */
@@ -13,14 +13,14 @@ function nodes(node: SemanticNode): SemanticNode[] {
 }
 
 it('captures both of two concurrent observations, and the refs of the last stay actionable', async () => {
-  const engine = web({});
+  const engine = web({ app: { url: 'http://127.0.0.1/' } });
   let worker: WebWorker | undefined;
   let opened: OpenedHandle | undefined;
   let handle: PlaywrightSurface;
   const signal = new AbortController().signal;
   const operation = call({ signal, timeoutMs: 5_000 });
   try {
-    ({ worker } = await startWorker(engine, { app: appAt(undefined) }));
+    ({ worker } = await startWorker(engine));
     opened = await openHandle(worker);
     handle = opened.handle;
     await handle.navigate({ url: 'about:blank' }, operation);

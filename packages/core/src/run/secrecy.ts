@@ -426,20 +426,6 @@ export async function resolveSecretValue(
   return plaintext;
 }
 
-/**
- * Registers the forms an engine derived from one resolved secret (the base64
- * basic-auth credential) under the secret's name, in `ledger` and in
- * `processSecrets`, so what the app sees in place of the value is redacted
- * wherever the value is. Registered before the engine hands a form to the
- * app, since the resolve that computes them has not returned yet.
- */
-export function registerDerivedSecrets(name: string, derived: readonly string[], ledger: SecretLedger): void {
-  for (const value of derived) {
-    if (typeof value !== 'string' || value === '') continue;
-    learn(ledger, name, value);
-  }
-}
-
 /** Secrets survive every fixture graph that shares the same live isolation. */
 const ledgerBySession = new WeakMap<TargetSession, SecretLedger>();
 

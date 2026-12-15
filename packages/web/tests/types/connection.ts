@@ -9,12 +9,12 @@ void launchClient({ name: 'bob', overrides: { locale: 'pl-PL', dedicatedProcess:
 // @ts-expect-error a sibling cannot change the browser type
 void launchClient({ name: 'bob', overrides: { browser: 'firefox' } });
 
-void launch(web(), { overrides: { viewport: null, locale: 'de-DE', timezoneId: 'Europe/Berlin' } });
-void launch(prepare(web()), { name: 'bob', overrides: { viewport: { width: 390, height: 844 } } });
+void launch(web({ app: { url: 'https://app.example' } }), { overrides: { viewport: null, locale: 'de-DE', timezoneId: 'Europe/Berlin' } });
+void launch(prepare(web({ app: { url: 'https://app.example' } })), { name: 'bob', overrides: { viewport: { width: 390, height: 844 } } });
 // @ts-expect-error the shared browser is fixed by web()
-void launch(prepare(web()), { overrides: { browser: 'webkit' } });
+void launch(prepare(web({ app: { url: 'https://app.example' } })), { overrides: { browser: 'webkit' } });
 // @ts-expect-error per-context viewport must include both dimensions
-void launch(web(), { overrides: { viewport: { width: 390 } } });
+void launch(web({ app: { url: 'https://app.example' } }), { overrides: { viewport: { width: 390 } } });
 
 ({ cdpEndpoint: () => 'ws://localhost:9222', reconnectEndpoint: async (signal) => {
   signal.throwIfAborted();

@@ -31,10 +31,10 @@ export function normalizeBaseUrl(raw: string): NormalizedBaseUrl {
   if (url.username !== '' || url.password !== '') {
     throw new ConfigurationError('INVALID_APP_URL', 'app URL must not contain userinfo');
   }
-  if (url.search !== '') {
+  if (url.href.includes('?')) {
     throw new ConfigurationError('INVALID_APP_URL', 'app URL must not contain a query');
   }
-  if (url.hash !== '') {
+  if (url.href.includes('#')) {
     throw new ConfigurationError('INVALID_APP_URL', 'app URL must not contain a fragment');
   }
   if (url.protocol === 'file:') return fileBase(url, raw);
@@ -47,11 +47,8 @@ export function normalizeBaseUrl(raw: string): NormalizedBaseUrl {
       `plain HTTP is allowed only for loopback hosts: ${raw}`,
     );
   }
-  if (url.port === '0' && !isLoopbackAddress(url.hostname)) {
-    throw new ConfigurationError(
-      'INVALID_APP_URL',
-      `port 0 asks the run for a free port and takes only the loopback address the command will bind, 127.0.0.1 or [::1]; a name like localhost may resolve to another one: ${raw}`,
-    );
+  if (url.port === '0') {
+    throw new ConfigurationError('INVALID_APP_URL', `port 0 is not supported; pass a concrete port: ${raw}`);
   }
   return { href: url.href, origin: url.origin, basePath: url.pathname };
 }
@@ -80,17 +77,6 @@ function fileBase(url: URL, raw: string): NormalizedBaseUrl {
  * no URL's origin, so nothing is ever mistaken for being on the app's.
  */
 const FILE_ORIGIN = 'file://';
-
-/**
- * Whether an app URL, as declared, names a file: the one reading of the
- * scheme, shared with `normalizeBaseUrl`, so `file:8443/report` stays the
- * host `file` on port 8443. An unparseable URL names none; `normalizeBaseUrl`
- * says why.
- */
-export function namesFile(raw: string): boolean {
-  const spelled = withScheme(raw);
-  return URL.canParse(spelled) && new URL(spelled).protocol === 'file:';
-}
 
 /** True when the app is a file the browser opens from disk: it has no origin, port, or host. */
 export function isFileBase(base: NormalizedBaseUrl): boolean {
@@ -183,23 +169,9 @@ export function leftFileApp(location: string | undefined, base: NormalizedBaseUr
 }
 
 /** Refuses the location an observation taken for a model was at when a file app has left the directory of its file; see `leftFileApp`. */
-export function checkObservedLocation(location: string | undefined, base: NormalizedBaseUrl | undefined): void {
-  const problem = leftFileApp(location, base);
+export function checkObservedLocation(location: string | undefined, base: NormalizedBaseUrl | undefined, withheld?: string): void {
+  const problem = withheld ?? leftFileApp(location, base);
   if (problem !== undefined) throw new ConfigurationError('POLICY_DENIED', problem);
-}
-
-/**
- * True for a literal loopback address, `127.x.x.x` or `[::1]`. A free port is
- * free on one address family only, so a port-0 URL must name the address the
- * command binds rather than a name that may resolve to either.
- */
-export function isLoopbackAddress(hostname: string): boolean {
-  return hostname === '[::1]' || /^127(\.\d{1,3}){3}$/.test(hostname);
-}
-
-/** True when the URL was declared with port 0: the run picks a free port on its address and substitutes it. */
-export function requestsFreePort(base: NormalizedBaseUrl): boolean {
-  return new URL(base.href).port === '0';
 }
 
 /** The port the base URL is served on: the explicit one, else the scheme's default; none for a file. */
@@ -208,13 +180,6 @@ export function portOf(base: NormalizedBaseUrl): number | undefined {
   const url = new URL(base.href);
   if (url.port !== '') return Number(url.port);
   return url.protocol === 'https:' ? 443 : 80;
-}
-
-/** The base URL re-serialized on another port; everything else is kept. */
-export function withPort(base: NormalizedBaseUrl, port: number): NormalizedBaseUrl {
-  const url = new URL(base.href);
-  url.port = String(port);
-  return { href: url.href, origin: url.origin, basePath: url.pathname };
 }
 
 /**
@@ -440,7 +405,7 @@ export function resolveNavigationUrl(input: string, base: NormalizedBaseUrl | un
     if (base === undefined && !URL.canParse(input)) {
       throw new ConfigurationError(
         'APP_URL_REQUIRED',
-        `navigation to "${input}" needs an app URL; the target declares no app.url`,
+        `navigation to "${input}" needs a base URL from the engine handle`,
       );
     }
     throw new ConfigurationError('POLICY_DENIED', `malformed URL: ${input}`);

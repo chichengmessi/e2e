@@ -100,15 +100,15 @@ report changes against that screen. The catalog in the reply gives the single
 actions by name and arguments only; [`tools`](#tools-2) describes each. The summary tells the agent to read the e2e skill (`e2e://guide` or `.agents/skills/e2e/SKILL.md`) before it
 writes or edits a test.
 
-The summary names the app's URL, with the port a free-port `url` was
-assigned, and the app command: its executable, readiness URL, `env` and
+The summary names the app's URL and the target's command: its executable,
+readiness URL, `env` and
 `inheritEnv` names, and log file. It prints no `args`, no `env` values, and
 no URL userinfo or query. e2e starts no other app process, so a database the
 app uses runs outside it.
 
 ```text wrap
-App: http://127.0.0.1:57162/ (port 57162, assigned for the declared port 0).
-Process: app.command "node" (ready at http://127.0.0.1:57162/; env PORT, DATABASE_URL; log .e2e/app.log). e2e starts no other app process for this session; a database or other service the app uses runs outside e2e.
+App: http://127.0.0.1:3000/.
+Process: command "node" (ready at http://127.0.0.1:3000/; env PORT, DATABASE_URL; log .e2e/app.log). e2e starts no other app process for this session; a database or other service the app uses runs outside e2e.
 ```
 
 ```txt
@@ -122,8 +122,7 @@ open_session {target: "web", headed: true}
 | `headed` | boolean | no | `true` shows this session's browser or simulator, `false` hides it. Without it the session follows `--headed`. |
 | `path` | string | no | Where to open instead of the app's root, such as `/settings/members`: on the app URL, or on a device under [`app.linkBase`](/reference/config#linkbase). The session opens on that page. Not with `test`. |
 | `test` | string | no | One test to run first, named like an `e2e run` positional. The session stops where the test stopped. See [Running a test](#running-a-test). |
-| `engine` | string or object | no | The session's engine in a directory with no config file, as a package name or `{package, export, options}`. See [Without a config](#without-a-config). |
-| `app` | object | no | The app under test for an `engine` session, written as a target's [`app`](/reference/config#the-app-under-test). |
+| `engine` | string or object | no | The session's engine in a directory with no config file, as a package name or `{package, export, options}`, with the app under test in `options.app`. See [Without a config](#without-a-config). |
 | `attach` | string | no | ID from the pause header of a [held test](#attaching-to-a-held-test). Pass only this field. |
 
 #### `tools`
@@ -611,25 +610,26 @@ session has one target on that engine. Every other setting is at its
 default, so the session has no credentials, secrets, or project tools.
 
 ```txt
-open_session {engine: "@e2e-dev/web", app: {url: "http://localhost:3000"}}
-open_session {engine: {package: "@e2e-dev/mobile", options: {platform: "ios"}}, app: {bundleId: "com.example.app"}}
-open_session {engine: "@e2e-dev/desktop", app: {bundleId: "com.apple.calculator"}}
+open_session {engine: {package: "@e2e-dev/web", options: {app: {url: "http://localhost:3000"}}}}
+open_session {engine: {package: "@e2e-dev/mobile", options: {platform: "ios", app: {bundleId: "com.example.app"}}}}
+open_session {engine: {package: "@e2e-dev/desktop", options: {app: {bundleId: "com.apple.calculator"}}}}
 ```
 
 The server's instructions tell the agent it can open a
 desktop app this way, so a request such as "open the calculator" reaches `e2e mcp` directly
 (see [Use a desktop app](/coding-agents#use-a-desktop-app)).
 
-To pass options, or to name an export, write `engine` as an object:
+Write `engine` as an object to pass the factory its options, the app among
+them, or to name an export:
 
 | Field | Type | Does |
 | --- | --- | --- |
 | `package` | string | The package to load. It can carry a subpath, such as `@e2e-dev/testmu/web`. |
 | `export` | string | The export to call. Default: the default export. |
-| `options` | object | The options the factory takes, as in an `e2e.config.ts`. |
+| `options` | object | The options the factory takes, as in an `e2e.config.ts`, with the app under test in `app`. |
 
 - **A package name alone** calls the package's default export with no
-  options. `@e2e-dev/web`, `@e2e-dev/mobile`, `@e2e-dev/desktop`, and
+  options. The built-in engines need an app, so pass them `options`. `@e2e-dev/web`, `@e2e-dev/mobile`, `@e2e-dev/desktop`, and
   `@e2e-dev/electron` export their factory this way. [Your own engine](/writing-an-engine#open-it-by-name) can do the same.
 - **An option can be another factory call.** The server reads an option
   value as a call when it has `package` and no key other than `export` and
@@ -640,14 +640,14 @@ To pass options, or to name an export, write `engine` as an object:
   open_session {
     engine: {package: "@e2e-dev/mobile", options: {
       platform: "ios",
+      app: {bundleId: "com.example.app"},
       device: {package: "@e2e-dev/limrun", export: "limrun", options: {region: "eu"}}
-    }},
-    app: {bundleId: "com.example.app"}
+    }}
   }
   ```
 
   The call above builds
-  `mobile({ platform: 'ios', device: limrun({ region: 'eu' }) })`. The
+  `mobile({ platform: 'ios', app: { bundleId: 'com.example.app' }, device: limrun({ region: 'eu' }) })`. The
   provider reads its API key from the server's environment.
 - **Lookup.** The server looks for each package in the project, then beside
   the running `e2e`, then in `~/.e2e/engines`. If the package is missing,
@@ -656,14 +656,14 @@ To pass options, or to name an export, write `engine` as an object:
   `npm install --prefix ~/.e2e/engines @e2e-dev/web e2e@<version> @e2e-dev/core@<version>`.
   A failed import from `~/.e2e/engines` gives you the same command to refresh
   the installation. Restart the server after running it.
-- **`app`** takes every key a target's
+- **`options.app`** takes the keys the engine factory's
   [`app`](/reference/config#the-app-under-test) does, such as
-  [`launchArguments`](/reference/config#launcharguments),
-  [`permissions`](/reference/config#permissions), and
-  [`command`](/reference/config#command), and is checked the same way.
-  `@e2e-dev/web` needs `url`. `@e2e-dev/mobile` and `@e2e-dev/desktop` need
-  `bundleId` or `appPath`. `@e2e-dev/electron` needs `appPath`, or none for a
-  packaged app named by `options: {executablePath}`.
+  [`launchArguments`](/reference/config#launcharguments) and
+  [`permissions`](/reference/config#permissions), and is checked the same
+  way. `@e2e-dev/web` needs `url`. `@e2e-dev/mobile` and `@e2e-dev/desktop`
+  need `bundleId` or `appPath`. `@e2e-dev/electron` needs `appPath`, or none
+  for a packaged app named by `executablePath`. A session without a config
+  starts no app command: start the app yourself.
 - **Files.** The project root is the server's working directory, and the
   session writes `.e2e/` there.
 - **Tests.** `e2e run` and `open_session {test}` need a config. To keep
@@ -677,8 +677,8 @@ To pass options, or to name an export, write `engine` as an object:
 | --- | --- |
 | `CONFIG_NOT_FOUND` | `open_session` without `engine`, and the directory has no config. |
 | `ENGINE_NOT_INSTALLED` | A package that `engine` names is in none of the three lookup places. |
-| `INVALID_ARGUMENT` | `package` is not a package name, `export` is not an export name, `engine` comes with `target`, `config`, or `test`, or the directory has a config. Also `app` without `engine`. |
-| `INVALID_CONFIG` | The named export is not a function, a factory refused its `options`, the engine's factory returned no engine, or the engine refused `app`. For an export that is not a function, the message lists the package's functions. |
+| `INVALID_ARGUMENT` | `package` is not a package name, `export` is not an export name, `engine` comes with `target`, `config`, or `test`, or the directory has a config. |
+| `INVALID_CONFIG` | The named export is not a function, a factory refused its `options`, the engine's factory returned no engine, or the factory refused `options.app`. For an export that is not a function, the message lists the package's functions. |
 
 ## Output
 
@@ -844,12 +844,11 @@ On screen, closest to what the locator asked for:
 
 A session can stay open while `e2e run` runs the suite, so the agent can go
 to a failing screen afterward. On web, whether the two can run at once
-depends on the target's `app`:
+depends on the target's `command`:
 
-| Target's `app` | `e2e run` while a session is open |
+| Target | `e2e run` while a session is open |
 | --- | --- |
 | No `command` | Both share the server you started yourself. |
-| `url` on port [`0`](/web#let-the-runner-pick-the-port) | Each starts its own server. Servers like `next dev` don't allow two instances in the same directory. |
 | `command` with [`reuseExisting: true`](/web#starting-your-app) | The run reuses the session's server. Closing the session stops that server. |
 | `command` on a fixed port without `reuseExisting` | Fails because the port is already in use. |
 

@@ -9,7 +9,7 @@ import { storageOf } from '../../src/storage-state.ts';
 import { screensOf } from '../../src/screens.ts';
 import type { PlaywrightSurface } from '../../src/surface.ts';
 import { createBrowser } from '../../src/browser.ts';
-import { driverOf, appAt, call, openHandle, startWorker, testStep, type OpenedHandle, type RecordedStep } from '../helpers/harness.ts';
+import { driverOf, call, openHandle, startWorker, testStep, type OpenedHandle, type RecordedStep } from '../helpers/harness.ts';
 import type { WebWorker } from '../../src/worker.ts';
 
 const acquire = vi.hoisted(() => vi.fn());
@@ -67,7 +67,7 @@ beforeEach(async () => {
     })),
   } as unknown as Browser;
   acquire.mockResolvedValue(browser);
-  ({ worker } = await startWorker({}, { app: appAt('http://127.0.0.1:3000/') }));
+  ({ worker } = await startWorker({ app: { url: 'http://127.0.0.1:3000/' } }));
   opened = await openHandle(worker);
   surface = opened.handle;
 });
@@ -262,10 +262,12 @@ it.each([
 });
 
 it('scopes the basic-auth credentials the handle opens with to the app origin', async () => {
-  const protectedHandle = await openHandle(worker, { basicAuth: { username: 'ada', password: 'pw' } });
+  const protectedWorker = await startWorker({ app: { url: 'http://127.0.0.1:3000/', basicAuth: { username: 'ada', password: 'pw' } } });
+  const protectedHandle = await openHandle(protectedWorker.worker);
   try {
     expect(vi.mocked(browser.newContext).mock.lastCall?.[0]).toMatchObject({ httpCredentials: [{ username: 'ada', password: 'pw', origin: 'http://127.0.0.1:3000' }] });
   } finally {
     await protectedHandle.close();
+    await protectedWorker.worker.dispose({ signal: AbortSignal.timeout(10_000) });
   }
 });

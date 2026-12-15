@@ -50,16 +50,14 @@ export default defineConfig({
   targets: [
     {
       name: 'web',
-      engine: web(),
-      app: {
-        url: 'http://127.0.0.1:0',
-        command: {
-          executable: 'node',
-          args: ['app/server.mjs'],
-          inheritEnv: ['RESEND_API_KEY'],
-          env: { PORT: '{port}' },
-        },
+      engine: web({ app: { url: 'http://127.0.0.1:3000' } }),
+      command: {
+        executable: 'node',
+        args: ['app/server.mjs'],
+        inheritEnv: ['RESEND_API_KEY'],
+        env: { PORT: '3000' },
       },
+      readyUrl: 'http://127.0.0.1:3000',
     },
   ],
 });
@@ -177,6 +175,6 @@ expect(email?.html).toContain('Confirm your email');
   </Card>
   <Card title="Config reference" href="/reference/config#command">
     How to pass environment variables to your app with `inheritEnv` and `env` on
-    `app.command`.
+    the target's `command`.
   </Card>
 </CardGroup>

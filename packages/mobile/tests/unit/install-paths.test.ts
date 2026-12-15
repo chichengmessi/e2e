@@ -61,8 +61,8 @@ it.each([
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject).listen(0, '127.0.0.1', resolve);
     });
-    await using context = await launch(mobile({ platform: 'android', device }), {
-      app: { bundleId: app, appPath: runnerBuild }, cwd, timeout: 5000,
+    await using context = await launch(mobile({ platform: 'android', device, app: { bundleId: app, appPath: runnerBuild } }), {
+      cwd, timeout: 5000,
     });
 
     await expect(context.app.install('')).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });

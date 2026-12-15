@@ -16,7 +16,7 @@ import { connectCdp } from '../../src/browser-connection.ts';
 import { web, type WebEngine } from '../../src/index.ts';
 import { WorkerLeases, type BrowserLease, type BrowserProvider, type BrowserReleaseContext, type BrowserRequest, type WebResource } from '../../src/provider.ts';
 import type { PlaywrightSurface } from '../../src/surface.ts';
-import { appAt, call, openHandle, startWorker } from '../helpers/harness.ts';
+import { call, openHandle, startWorker } from '../helpers/harness.ts';
 import type { WebWorker } from '../../src/worker.ts';
 
 vi.mock('../../src/browser-connection.ts', async (importOriginal) => ({
@@ -107,7 +107,6 @@ function provider(options: { scope?: 'worker' | 'attempt'; failSlot?: number; fa
 const prepareOptions = (demand: number, onNotice: (line: string) => void = () => undefined): EngineProvisionOptions => ({
   runId: 'run-1',
   targetName: 'web',
-  app: appAt(undefined),
   projectRoot: process.cwd(),
   headed: false,
   demand,
@@ -125,7 +124,7 @@ interface Prepared {
 
 /** Requests `demand` browser slots from the provider. */
 async function prepared(cloud: BrowserProvider, demand: number): Promise<Prepared> {
-  const engine = web({ browser: cloud });
+  const engine = web({ app: { url: 'https://app.example' }, browser: cloud });
   const lines: string[] = [];
   const result = await engine.provision!(prepareOptions(demand, (line) => lines.push(line)));
   return { engine, result, lines };
@@ -161,7 +160,7 @@ describe('web({ browser: provider })', () => {
     expect(() => web({ browser: { ...provider().impl, scope: 'run' } as unknown as BrowserProvider })).toThrow(
       /has scope "run"; use "worker" or "attempt"/,
     );
-    expect(() => web({ browser: provider({ scope: 'attempt' }).impl })).not.toThrow();
+    expect(() => web({ app: { url: 'https://app.example' }, browser: provider({ scope: 'attempt' }).impl })).not.toThrow();
   });
 
   it('rejects downloads that are not a directory and a read() or whose dir is relative, and takes an absolute POSIX or Windows dir', () => {
@@ -171,11 +170,11 @@ describe('web({ browser: provider })', () => {
         /provider "toy-cloud" has downloads that are not \{ dir, read\(\) \}/,
       );
     }
-    expect(() => web({ browser: { ...provider().impl, downloads: { dir: '/downloads', read } } })).not.toThrow();
+    expect(() => web({ app: { url: 'https://app.example' }, browser: { ...provider().impl, downloads: { dir: '/downloads', read } } })).not.toThrow();
     expect(() => web({ browser: { ...provider().impl, downloads: { dir: 'downloads', read } } })).toThrow(
       /provider "toy-cloud" has downloads.dir "downloads"; name an absolute path on the browser's machine/,
     );
-    expect(() => web({ browser: { ...provider().impl, downloads: { dir: 'C:\\Users\\kernel\\Downloads', read } } })).not.toThrow();
+    expect(() => web({ app: { url: 'https://app.example' }, browser: { ...provider().impl, downloads: { dir: 'C:\\Users\\kernel\\Downloads', read } } })).not.toThrow();
   });
 
   it.each([null, 'Authorization', {}])('rejects non-function cdpHeaders: %j', (cdpHeaders) => {
@@ -190,8 +189,8 @@ describe('web({ browser: provider })', () => {
 
   it('requires a local browser for a dedicated process', async () => {
     const cloud = provider();
-    await expect(web({ browser: cloud.impl }).provision!({ ...prepareOptions(1), overrides: { dedicatedProcess: true } })).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
-    await using shared = prepare(web({ browser: cloud.impl }), { app: { url: 'https://app.example' } });
+    await expect(web({ app: { url: 'https://app.example' }, browser: cloud.impl }).provision!({ ...prepareOptions(1), overrides: { dedicatedProcess: true } })).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
+    await using shared = prepare(web({ browser: cloud.impl, app: { url: 'https://app.example' } }));
     await expect(launch(shared, { overrides: { dedicatedProcess: true } })).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
     expect(cloud.acquired).toHaveLength(0);
     expect(() => web({ browser: provider().impl, dedicatedProcess: true })).toThrow(/requires a local browser/);
@@ -201,15 +200,15 @@ describe('web({ browser: provider })', () => {
   it('rejects creation-time headers, credentials, user agent, locale, and time zone with an attempt-scoped provider, as persistent connect does', () => {
     const cloud = provider({ scope: 'attempt' }).impl;
     expect(() => web({ browser: cloud, headers: { 'x-preview': 'synthetic' } })).toThrow(/persistent context/);
-    expect(() => web({ browser: cloud }).validate!({ url: 'https://app.example', basicAuth: { username: 'user', password: 'synthetic' } }, {})).toThrow(
+    expect(() => web({ app: { url: 'https://app.example', basicAuth: { username: 'user', password: 'synthetic' } }, browser: cloud })).toThrow(
       /persistent context; app.basicAuth requires/,
     );
     expect(() => web({ browser: cloud, userAgent: 'synthetic playwright' })).toThrow(/persistent context/);
     expect(() => web({ browser: cloud, locale: 'de-DE' })).toThrow(/persistent context; locale requires/);
     expect(() => web({ browser: cloud, timezoneId: 'Europe/Berlin' })).toThrow(/persistent context; timezoneId requires/);
     expect(() => web({ browser: cloud, deviceScaleFactor: 2 })).toThrow(/persistent context; deviceScaleFactor requires/);
-    expect(() => web({ browser: provider().impl, headers: { 'x-preview': 'synthetic' } })).not.toThrow();
-    expect(() => web({ browser: provider().impl }).validate!({ url: 'https://app.example', basicAuth: { username: 'user', password: 'synthetic' } }, {})).not.toThrow();
+    expect(() => web({ app: { url: 'https://app.example' }, browser: provider().impl, headers: { 'x-preview': 'synthetic' } })).not.toThrow();
+    expect(() => web({ app: { url: 'https://app.example', basicAuth: { username: 'user', password: 'synthetic' } }, browser: provider().impl })).not.toThrow();
   });
 
   it('opens handles with context replacement for worker scope and not for attempt scope, and declares a prepare for both', async () => {
@@ -317,7 +316,7 @@ describe('worker scope', () => {
     const cloud = provider({ failSlot: 1, failRelease: true });
     const notice = vi.fn();
     const detail = 'browser provider "toy-cloud" could not release browser lease-0: stop failed';
-    await expect(web({ browser: cloud.impl }).provision!(prepareOptions(2, notice))).rejects.toMatchObject({
+    await expect(web({ app: { url: 'https://app.example' }, browser: cloud.impl }).provision!(prepareOptions(2, notice))).rejects.toMatchObject({
       code: 'ENGINE_FAILURE',
       cause: expect.objectContaining({ message: 'browser provider "toy-cloud" could not lease a browser: no capacity for slot 1' }),
       message: `browser provider "toy-cloud" could not lease a browser: no capacity for slot 1\n${detail}`,
@@ -331,7 +330,7 @@ describe('worker scope', () => {
     const release = vi.fn<BrowserProvider['release']>()
       .mockRejectedValueOnce(new Error('access denied'))
       .mockRejectedValueOnce(new Error('service unavailable'));
-    await expect(web({ browser: { ...cloud.impl, release } }).provision!(prepareOptions(3))).rejects.toThrow(
+    await expect(web({ app: { url: 'https://app.example' }, browser: { ...cloud.impl, release } }).provision!(prepareOptions(3))).rejects.toThrow(
       'no capacity for slot 2\nbrowser provider "toy-cloud" could not release browser lease-0: access denied; could not release browser lease-1: service unavailable',
     );
   });
@@ -342,7 +341,7 @@ describe('worker scope', () => {
     const notice = vi.fn();
     vi.useFakeTimers();
     try {
-      const preparing = web({ browser: { ...cloud.impl, release } }).provision!(prepareOptions(2, notice)).catch((cause: unknown) => cause);
+      const preparing = web({ app: { url: 'https://app.example' }, browser: { ...cloud.impl, release } }).provision!(prepareOptions(2, notice)).catch((cause: unknown) => cause);
       await vi.advanceTimersByTimeAsync(29_999);
       const [lease, context] = release.mock.calls[0]!;
       expect(lease.id).toBe('lease-0');
@@ -362,7 +361,7 @@ describe('worker scope', () => {
     const release = vi.fn<BrowserProvider['release']>((lease, context) => (lease.id === 'lease-0' ? cloud.impl.release(lease, context) : new Promise(() => undefined)));
     vi.useFakeTimers();
     try {
-      const preparing = web({ browser: { ...cloud.impl, release } }).provision!(prepareOptions(3)).catch((cause: unknown) => cause);
+      const preparing = web({ app: { url: 'https://app.example' }, browser: { ...cloud.impl, release } }).provision!(prepareOptions(3)).catch((cause: unknown) => cause);
       await vi.advanceTimersByTimeAsync(30_000);
       expect(await preparing).toHaveProperty(
         'message',
@@ -424,7 +423,7 @@ describe('worker scope', () => {
 
   it('fails the worker start when prepare handed it nothing it can read, or no lease', async () => {
     const cloud = provider();
-    const engine = web({ browser: cloud.impl });
+    const engine = web({ app: { url: 'https://app.example' }, browser: cloud.impl });
     const malformed: unknown[] = [
       undefined,
       'not json',

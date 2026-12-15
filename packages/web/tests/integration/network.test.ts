@@ -14,7 +14,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { surfaceOf, type BrowserName } from '../../src/index.ts';
 import type { PlaywrightSurface } from '../../src/surface.ts';
 import { startFixtureApp, type FixtureApp } from '../helpers/fixture-app.ts';
-import { appAt, driverOf, call, openHandle, startWorker, type Driver } from '../helpers/harness.ts';
+import { driverOf, call, openHandle, startWorker, type Driver } from '../helpers/harness.ts';
 import type { WebWorker } from '../../src/worker.ts';
 
 const operation = () => call({ timeoutMs: 30_000 });
@@ -33,7 +33,7 @@ describe.each(browsers)('context.setNetwork in $name', ({ name, installed }) => 
   beforeAll(async () => {
     if (!installed) return;
     app = await startFixtureApp();
-    ({ worker } = await startWorker({ browser: name }, { app: appAt(`${app.url}/`) }));
+    ({ worker } = await startWorker({ app: { url: `${app.url}/` }, browser: name }));
   });
 
   afterAll(async () => {

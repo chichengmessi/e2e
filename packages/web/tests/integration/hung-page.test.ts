@@ -12,7 +12,7 @@ import type { AddressInfo } from 'node:net';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { EngineError, type EngineCall, type LocatorExpression, type NodeRef } from '@e2e-dev/core/engine';
 import type { PlaywrightSurface } from '../../src/surface.ts';
-import { appAt, openHandle, startWorker, type OpenedHandle } from '../helpers/harness.ts';
+import { openHandle, startWorker, type OpenedHandle } from '../helpers/harness.ts';
 import type { WebWorker } from '../../src/worker.ts';
 
 const BUDGET_MS = 1_000;
@@ -97,7 +97,7 @@ describe('operations on a hung page', () => {
 
   /** Boots a fresh engine and opens a context. */
   async function start(): Promise<void> {
-    ({ worker } = await startWorker({}, { app: appAt(`${origin}/`) }));
+    ({ worker } = await startWorker({ app: { url: `${origin}/` } }));
     opened = await openHandle(worker);
     handle = opened.handle;
   }

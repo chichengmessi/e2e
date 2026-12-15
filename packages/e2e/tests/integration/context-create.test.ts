@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { StepExecutor, StepExecutorContext } from '@e2e-dev/core/lib/agent/executor';
 import type { RunOutcome } from '../../src/run/runner.ts';
 import { TestError } from '../helpers/engine-runtime.ts';
-import { createFakeEngine, FAKE_APP, FAKE_APP_URL, type FakeEngineBehavior, type FakeEngineHandle } from '../helpers/fake-engine.ts';
+import { createFakeEngine, FAKE_APP_URL, type FakeEngineBehavior, type FakeEngineHandle } from '../helpers/fake-engine.ts';
 import { nodeIdFor } from '../helpers/fake-loop-model.ts';
 import { gate } from '../helpers/gate.ts';
 import { engineConfig } from '../helpers/fixture-config.ts';
@@ -389,9 +389,9 @@ it('replays a named client on its own target even when an earlier launch is skip
   const calls = { count: 0 };
   const config = {
     targets: [
-      { name: 'shop', engine: site.engine, app: FAKE_APP },
-      { name: 'admin', engine: site.engine, app: FAKE_APP },
-      { name: 'phone', engine: phone.engine, app: { bundleId: 'com.example.app' } },
+      { name: 'shop', engine: site.engine },
+      { name: 'admin', engine: site.engine },
+      { name: 'phone', engine: phone.engine, identity: 'com.example.app' },
     ],
     agents: { default: { executor: incrementExecutor(calls) } },
     cache: 'read-write' as const,
@@ -447,9 +447,9 @@ test('invalid destinations', { sessions: ['author'] }, async ({ launch }) => {
 });`;
   const { outcome, project } = await runProject({ 'tests/cross.e2e.ts': suite, 'tests/auth.setup.e2e.ts': SETUP }, {
     config: { targets: [
-      { name: 'site', engine: site.engine, app: FAKE_APP },
-      { name: 'other', engine: other.engine, app: FAKE_APP },
-      { name: 'managed', engine: other.engine, app: { ...FAKE_APP, command: { executable: process.execPath, args: ['unused.js'] } } },
+      { name: 'site', engine: site.engine },
+      { name: 'other', engine: other.engine },
+      { name: 'managed', engine: other.engine, command: { executable: process.execPath, args: ['unused.js'] }, readyUrl: FAKE_APP_URL },
     ] },
     runOptions: { targetIds: ['site'] },
   });
@@ -478,9 +478,9 @@ test('guests', { targets: ['site'] }, async ({ launch }) => {
   await open('next');
 });`,
   }, { runOptions: { targetIds: ['site'] }, config: { targets: [
-    { name: 'site', engine: createFakeEngine().engine, app: FAKE_APP },
-    { name: 'desk', engine, app: FAKE_APP },
-    { name: 'alias', engine, app: FAKE_APP },
+    { name: 'site', engine: createFakeEngine().engine },
+    { name: 'desk', engine },
+    { name: 'alias', engine },
   ] } });
   try {
     const attempt = resultByTitle(outcome, 'guests').attempts[0]!;
@@ -500,8 +500,8 @@ test('site', { targets: ['site'] }, async ({ launch }) => {
 });
 test('desk', { targets: ['desk'] }, async () => {});`,
   }, { config: { targets: [
-    { name: 'site', engine: createFakeEngine().engine, app: FAKE_APP },
-    { name: 'desk', engine, app: FAKE_APP },
+    { name: 'site', engine: createFakeEngine().engine },
+    { name: 'desk', engine },
   ] } });
   try {
     const selected = outcome.results.filter((result) => result.selected);
@@ -523,8 +523,8 @@ test('caught startup', async ({ launch }) => {
   await expect(launch({ name: 'buyer', target: 'phone' })).rejects.toThrow('startup failed');
 });`,
   }, { runOptions: { targetIds: ['site'] }, config: { targets: [
-    { name: 'site', engine: createFakeEngine().engine, app: FAKE_APP },
-    { name: 'phone', engine: phone.engine, app: FAKE_APP },
+    { name: 'site', engine: createFakeEngine().engine },
+    { name: 'phone', engine: phone.engine },
   ] } });
   try {
     const attempt = resultByTitle(outcome, 'caught startup').attempts[0]!;
@@ -684,7 +684,7 @@ test('receipt', async ({ launch }) => {
   await buyer.dispose();
 });`,
   }, {
-    config: { video: 'on', targets: ['site', 'other'].map((name) => ({ name, engine: fake.engine, app: FAKE_APP })) },
+    config: { video: 'on', targets: ['site', 'other'].map((name) => ({ name, engine: fake.engine })) },
     runOptions: { targetIds: ['site'], onEvent(event) { if (event.type === 'notice') notices.push(event.message); } },
   });
   try {
@@ -946,7 +946,7 @@ describe('toHaveScreenshot on a made context', { timeout: 60_000 }, () => {
     const fake = createFakeEngine({ platform: 'web', scene, pixels: () => ({ pixels: { data, mediaType: 'image/png', scale: 1 } }) });
     const { outcome, project } = await runProject(
       { 'tests/shots.e2e.ts': SCREENSHOTS },
-      { appUrl: FAKE_APP_URL, config: { targets: [{ name: 'fake', engine: fake.engine, app: FAKE_APP }] }, runOptions: { updateSnapshots: true } },
+      { appUrl: FAKE_APP_URL, config: { targets: [{ name: 'fake', engine: fake.engine }] }, runOptions: { updateSnapshots: true } },
     );
     try {
       const attempt = resultByTitle(outcome, 'Both users see the counter').attempts[0]!;

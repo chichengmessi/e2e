@@ -92,18 +92,16 @@ export default defineConfig({
   targets: [
     {
       name: 'web',
-      engine: web(),
-      app: {
-        url: 'http://127.0.0.1:0',
-        command: {
-          executable: 'node',
-          args: ['app/server.mjs'],
-          env: async ({ services }) => ({
-            PORT: '{port}',
-            EMAIL_API_URL: services.email.url,
-          }),
-        },
+      engine: web({ app: { url: 'http://127.0.0.1:3000' } }),
+      command: {
+        executable: 'node',
+        args: ['app/server.mjs'],
+        env: async ({ services }) => ({
+          PORT: '3000',
+          EMAIL_API_URL: services.email.url,
+        }),
       },
+      readyUrl: 'http://127.0.0.1:3000',
     },
   ],
 });

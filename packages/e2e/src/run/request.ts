@@ -51,7 +51,7 @@ function send(
   options: APIRequestOptions | undefined,
 ): Promise<WebResponse> {
   const { environment } = wiring;
-  const prepared = prepare(api, readMethod, input, options, environment.target.app.base);
+  const prepared = prepare(api, readMethod, input, options, environment.session.baseUrl);
   return environment.steps.run('resource', api, prepared.label, () => {
     if ('refused' in prepared) return Promise.reject(prepared.refused);
     const { url, init, label } = prepared;
@@ -167,7 +167,7 @@ function requestUrl(input: unknown, base: NormalizedBaseUrl | undefined): URL {
   if (base === undefined && !/^[a-z][a-z0-9+.-]*:/i.test(input)) {
     throw new ConfigurationError(
       'APP_URL_REQUIRED',
-      'request: a path needs an app URL to resolve against; the target declares no app.url, so pass an absolute URL',
+      'request: a path needs an app URL to resolve against; the engine handle has no base URL, so pass an absolute URL',
     );
   }
   let url: URL;

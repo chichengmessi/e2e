@@ -63,13 +63,14 @@ export default {
   timeout: ${timeout},
   cleanupTimeout: ${cleanupTimeout},
   targets: [${targets.map(({ name, port, control }) => `{
-    name: '${name}', engine: createFakeEngine().engine,
-    app: { url: 'http://127.0.0.1:${port}', command: {
+    name: '${name}', engine: createFakeEngine({ app: { url: 'http://127.0.0.1:${port}' } }).engine,
+    command: {
       executable: ${JSON.stringify(process.execPath)},
       args: ['server.cjs', '${port}', '1', '${control}'],
       log: '.e2e/logs/${control}app.log',
       shutdownTimeout: 1000,
-    } },
+    },
+    readyUrl: 'http://127.0.0.1:${port}',
   }`).join(',')}],
 } satisfies E2EConfig;
 `;
@@ -163,14 +164,15 @@ export default {
   workers: 1,
   timeout: 5000,
   cleanupTimeout: 2000,
-  targets: [{ name: 'managed-app', engine: createFakeEngine({ storage: true }).engine,
-    app: { url: 'http://127.0.0.1:${port}', command: {
+  targets: [{ name: 'managed-app', engine: createFakeEngine({ storage: true, app: { url: 'http://127.0.0.1:${port}' } }).engine,
+    command: {
       executable: ${JSON.stringify(process.execPath)},
       args: ['server.cjs', '${port}', '${mode}'],
       env: { APP_SECRET: '${SECRET}' },
       log: '.e2e/logs/app.log',
       shutdownTimeout: 1000,
-    } },
+    },
+    readyUrl: 'http://127.0.0.1:${port}',
   }],
 } satisfies E2EConfig;
 `,
@@ -268,6 +270,7 @@ test.describe('dependent group', { serial: true }, () => {
 test('passes before disposal', async () => {});`,
     });
     const fake = createFakeEngine({
+      app: { url },
       async onDispose() {
         writeFileSync(path.join(project.dir, 'exit-now'), 'requested');
         await expect.poll(() => fetch(url).then(() => true, () => false)).toBe(false);
@@ -277,7 +280,8 @@ test('passes before disposal', async () => {});`,
       const outcome = await runExisting(project, {
         config: {
           targets: [{ name: 'finished', engine: fake.engine,
-            app: { url, command: { executable: process.execPath, args: ['server.cjs', String(port), '1'], shutdownTimeout: 1000 } },
+            command: { executable: process.execPath, args: ['server.cjs', String(port), '1'], shutdownTimeout: 1000 },
+            readyUrl: url,
           }],
         },
       });

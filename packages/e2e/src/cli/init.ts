@@ -380,7 +380,7 @@ export async function init(root: string, options: InitOptions = {}): Promise<Ini
   if (framework?.kind === 'app') {
     clack.log.info(describeApp(framework, manager));
   } else if (framework?.kind === 'unsupported') {
-    clack.log.warn(`Found ${framework.framework}, but ${framework.reason}; set app.url and app.command in e2e.config.ts, see ${DOCS_URL}${framework.docs}`);
+    clack.log.warn(`Found ${framework.framework}, but ${framework.reason}; set the web engine's app.url and the target's command and readyUrl in e2e.config.ts, see ${DOCS_URL}${framework.docs}`);
   }
   // The typed test fixture and examples belong to a new config: beside an existing one, files that are gone were deleted on purpose.
   const fixturePath = path.join(cwd, 'tests', `${TEST_FIXTURE_NAME}.ts`);
@@ -698,7 +698,7 @@ function planWorkflow(input: {
     content,
     secrets,
     logins: gateways.filter((gateway) => gateway.login !== undefined).map((gateway) => gateway.label),
-    // A new config starts only an app init detected; otherwise it leaves app.command commented out.
+    // A new config starts only an app init detected; otherwise it leaves command commented out.
     startsApp: input.existingConfigText === undefined ? input.newStartsApp : configStartsApp(input.existingConfigText),
     localModel: input.existingConfigText === undefined
       ? input.model?.endpoint !== undefined && isLoopbackHost(new URL(input.model.endpoint).hostname)
@@ -738,7 +738,7 @@ async function writePipeline(input: {
   readonly existingConfig: string | undefined;
   readonly existingConfigText: string | undefined;
   readonly newTargets: readonly CiTarget[];
-  /** Whether the new config starts the app; an existing config is read for its own `app.command`. */
+  /** Whether the new config starts the app; an existing config is read for its own `command`. */
   readonly newStartsApp: boolean;
   /** The script the web job runs before `e2e run`, the production build the config serves in CI. */
   readonly webBuild: string | undefined;
@@ -801,7 +801,7 @@ async function writePipeline(input: {
     clack.log.warn(`The model endpoint is on this machine, so agent steps fail in CI; point it at a server the runner can reach, see ${DOCS_URL}/ci#model-credentials`);
   }
   if (jobs.web !== undefined && !workflow.startsApp) {
-    clack.log.warn(`Nothing starts the app in CI: set app.command in e2e.config.ts so the runner starts it, see ${DOCS_URL}/web#starting-your-app`);
+    clack.log.warn(`Nothing starts the app in CI: set the target's command in e2e.config.ts so the runner starts it, see ${DOCS_URL}/web#starting-your-app`);
   }
 }
 

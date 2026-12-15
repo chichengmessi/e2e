@@ -47,11 +47,9 @@ export default {
   targets: [
     {
       name: 'web',
-      engine: web(),
-      app: {
-        url: APP_URL,
-        command: { executable: 'node', args: ['dogfood/server.mjs'], env: { PORT: '4310' } },
-      },
+      engine: web({ app: { url: APP_URL } }),
+      command: { executable: 'node', args: ['dogfood/server.mjs'], env: { PORT: '4310' } },
+      readyUrl: APP_URL,
     },
   ],
   timeout: 300_000,

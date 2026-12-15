@@ -8,21 +8,19 @@ export default defineConfig({
   targets: [
     {
       name: 'web',
-      engine: web(),
-      app: {
-        url: 'http://127.0.0.1:0',
-        command: {
-          executable: 'node',
-          args: ['app/server.mjs'],
-          env: ({ services }) => ({
-            PORT: '{port}',
-            TWILIO_ACCOUNT_SID: services.twilio.accountSid,
-            TWILIO_AUTH_TOKEN: services.twilio.authToken,
-            TWILIO_VERIFY_SERVICE_SID: services.twilio.verifyServiceSid,
-            TWILIO_API_URL: services.twilio.url,
-          }),
-        },
+      engine: web({ app: { url: 'http://127.0.0.1:3000' } }),
+      command: {
+        executable: 'node',
+        args: ['app/server.mjs'],
+        env: ({ services }) => ({
+          PORT: '3000',
+          TWILIO_ACCOUNT_SID: services.twilio.accountSid,
+          TWILIO_AUTH_TOKEN: services.twilio.authToken,
+          TWILIO_VERIFY_SERVICE_SID: services.twilio.verifyServiceSid,
+          TWILIO_API_URL: services.twilio.url,
+        }),
       },
+      readyUrl: 'http://127.0.0.1:3000',
     },
   ],
 });

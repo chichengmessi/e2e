@@ -14,7 +14,7 @@ export { foldLastRun } from './report/fold.ts';
 export type { MarkdownReportOptions } from './report/markdown.ts';
 
 export type * from '@e2e-dev/core/lib/types';
-export type { RecordingMode, CommandConfig, TargetApp, ExpectConfig, Target, ProjectConfig } from './types/project.ts';
+export type { RecordingMode, CommandConfig, ExpectConfig, Target, ProjectConfig } from './types/project.ts';
 export type { LaunchFixture, TestContext as Context, TestLaunchOptions, TestWindowContext as WindowContext } from './types/context.ts';
 export type * from './types/test.ts';
 export type * from './types/expect.ts';
@@ -63,4 +63,3 @@ export type {
 } from '@e2e-dev/core/lib/agent/executor';
 export type { StepTurn, VisionDegradation } from '@e2e-dev/core/lib/run/steps';
 export type { CollectedTestInfo, PausedKey, PausedStep, RunEvent, RunEventOf, RunExitCode, RunStatus } from './run/events.ts';
-export type { EngineAppDeclaration, EngineBasicAuth } from '@e2e-dev/core/lib/engine/index';

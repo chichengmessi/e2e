@@ -3,10 +3,10 @@
  * `exactOptionalPropertyTypes`, the compiler default and what `e2e init`
  * leaves a project with. There TypeScript types `ci ? { token } : {}` as
  * `{ token: string } | { token?: undefined }`, so `secrets`, `credentials`,
- * `services`, `agents`, an agent's `tools` and `providerOptions`, and a
- * target's `app.permissions` accept an `undefined` value. Otherwise
+ * `services`, `agents`, an agent's `tools` and `providerOptions`, and
+ * `web()`'s `app.permissions` accept an `undefined` value. Otherwise
  * `defineConfig` falls back to `E2EConfig` and `test.extend` rejects
- * `typeof config`. `app.command.env` is the one record left out of this. The
+ * `typeof config`. A target's `command.env` is the one record left out of this. The
  * repository's own tsconfig turns the option on, so
  * `tests/types/sdk-types.ts` can't see this: the probe is compiled as a
  * separate project.
@@ -45,12 +45,9 @@ const config = defineConfig({
   agents: { default: { tools: ci ? { lookup } : {}, providerOptions: ci ? { openai: { reasoningEffort: 'low' } } : {} } },
   targets: [
     {
-      engine: web(),
-      app: {
-        url: 'http://localhost:3000',
-        permissions: ci ? { geolocation: 'grant' } : {},
-        command: { executable: 'node', args: ['server.mjs'], env: ({ services }) => ({ EMAIL_URL: services.email?.url ?? '' }) },
-      },
+      engine: web({ app: { url: 'http://localhost:3000', permissions: ci ? { geolocation: 'grant' } : {} } }),
+      readyUrl: 'http://localhost:3000',
+      command: { executable: 'node', args: ['server.mjs'], env: ({ services }) => ({ EMAIL_URL: services.email?.url ?? '' }) },
     },
   ],
 });
@@ -87,7 +84,7 @@ defineConfig({
 
 defineConfig({
   // @ts-expect-error a permission state is grant, deny, or reset
-  targets: [{ engine: web(), app: { url: 'http://localhost:3000', permissions: ci ? { geolocation: 'granted' } : {} } }],
+  targets: [{ engine: web({ app: { url: 'http://localhost:3000', permissions: ci ? { geolocation: 'granted' } : {} } }) }],
 });
 `;
 

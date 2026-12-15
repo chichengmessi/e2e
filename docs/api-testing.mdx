@@ -38,9 +38,9 @@ matching it.
 
 ## Where the API runs
 
-A path such as `/api/users` resolves against the target's `app.url`, with
-the port the run picked when the URL declares port `0`. So one file runs
-against the `app.command` the config starts and against a deployed preview.
+A path such as `/api/users` resolves against the engine's `app.url`. So one
+file runs against the app the target's `command` starts and against a
+deployed preview.
 A leading `/` starts at the origin: when `app.url` has a path, such as
 `/shop`, write ``request.get(`${app.baseUrl}/api/users`)``.
 

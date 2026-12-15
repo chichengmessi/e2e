@@ -24,7 +24,6 @@ import { resolveAgentTools } from '@e2e-dev/core/lib/config/agent';
 import { abortError, cancelledError } from '@e2e-dev/core/lib/internal/time';
 import { hasResidualSensitiveUrl, navigationLabel, redactUrlsInText } from '@e2e-dev/core/lib/internal/urls';
 import { LocatorEngine } from '@e2e-dev/core/lib/locator/engine';
-import { allocateTargetPorts } from '../run/app-ports.ts';
 import { NO_HELD_TEST, type HeldTestAttachment } from '../run/step-attachment-wire.ts';
 import { SharedProcesses } from '../run/process-pool.ts';
 import { outputLayout } from '../run/output.ts';
@@ -109,8 +108,6 @@ export interface OpenSessionOptions {
    * call as data (`FactoryRef`). Excludes `target`, `config`, and `test`.
    */
   readonly engine?: string | FactoryRef | undefined;
-  /** The app of an `engine` session. */
-  readonly app?: EngineSession['app'];
 }
 
 /** Where a session's config comes from: the project's file, or the engine package the call names. */
@@ -190,10 +187,10 @@ export class SessionHost {
    * client that cancels it, or disconnects, aborts the open and what it started.
    */
   open(options: OpenSessionOptions, signal?: AbortSignal): Promise<string> {
-    const { attach, target, config, test, engine, app } = options;
+    const { attach, target, config, test, engine } = options;
     const headed = attach === undefined ? options.headed ?? this.options.headed : false;
     const usage = new SessionUsage(this.sessions.liveCount, headed, attach !== undefined);
-    const clash = attach === undefined ? undefined : Object.entries({ target, config, test, engine, app, path: options.path, headed: options.headed })
+    const clash = attach === undefined ? undefined : Object.entries({ target, config, test, engine, path: options.path, headed: options.headed })
       .find(([, value]) => value !== undefined)?.[0];
 
     const opening = clash === undefined
@@ -404,11 +401,10 @@ export class SessionHost {
       registerStaticSecrets(fresh.allSecrets);
       return fresh;
     });
-    // A session is its own run: a URL declared with port 0 gets a port here,
-    // for the opened target alone, so another target's URL cannot fail the open.
     // An engine session has one target, whatever `--target` names in a config.
     const named = 'file' in source ? (options.target ?? this.options.defaultTarget) : undefined;
-    const { config, target } = await allocateTargetPorts(loaded, selectSessionTarget(loaded, named));
+    const config = loaded;
+    const target = selectSessionTarget(loaded, named);
     usage.resolved(target.platform, target.engine);
     this.sessions.claimEngine(id, target.name, target.engine);
     // Selected before anything boots: a name that selects no test, or several, costs no engine.
@@ -449,9 +445,9 @@ export class SessionHost {
         test,
       });
       const { automation: attempt } = owner;
-      // When opening a path on a target without app.url (e.g. a mobile deep link), launch any pinned app first.
+      // When opening a path on a handle without a base URL (e.g. a mobile deep link), launch any pinned app first.
       let openedApp = false;
-      if (test === undefined && target.app.base === undefined && options.path !== undefined) {
+      if (test === undefined && attempt.session.baseUrl === undefined && options.path !== undefined) {
         if (!attempt.session.verbs.has('navigate')) {
           throw new ConfigurationError('INVALID_ARGUMENT', `open_session: path opens a page by navigating, and target "${target.name}"'s engine has no navigate`);
         }
@@ -475,7 +471,7 @@ export class SessionHost {
         projectRoot: config.projectRoot,
         attemptDir: attempt.artifactsDir,
         recorder,
-        appBase: target.app.base,
+        appBase: attempt.session.baseUrl,
         fills: sessionFills(config),
         testRan: test === undefined ? undefined : testLocation(test.pair.test),
         hasAgent: config.agent.model !== undefined || config.agent.executor !== undefined,
@@ -546,16 +542,15 @@ export class SessionHost {
    * path to one, a target of it, a test it discovers.
    */
   private configSource(options: OpenSessionOptions): ConfigSource {
-    const { engine, app } = options;
+    const { engine } = options;
     if (engine === undefined) {
-      if (app !== undefined) throw new ConfigurationError('INVALID_ARGUMENT', 'open_session: app describes the session engine opens; pass engine with it, or leave it out');
       return { file: this.options.locateConfig(options.config) };
     }
     const needsConfig = Object.entries({ config: options.config, target: options.target, test: options.test }).find(([, value]) => value !== undefined)?.[0];
     if (needsConfig !== undefined) {
       throw new ConfigurationError('INVALID_ARGUMENT', `open_session: ${needsConfig} names part of a config file, and engine opens a session without one; pass one or the other`);
     }
-    return { engine: { ...(typeof engine === 'string' ? { package: engine } : engine), ...(app === undefined ? {} : { app }) } };
+    return { engine: typeof engine === 'string' ? { package: engine } : engine };
   }
 
   /** Closes a live session that ended without a close_session: its deadline expired, or it sat idle. */
@@ -611,16 +606,16 @@ export class SessionHost {
         return `No screen to show: ${errorMessage(cause)}`;
       }
     }
-    const base = live.target.app.base?.href;
+    const base = live.attempt.session.baseUrl?.href;
     if (path !== undefined) {
       if (!live.commands.context.target.verbs.has('navigate')) {
         throw new ConfigurationError('INVALID_ARGUMENT', `open_session: path opens a page by navigating, and target "${live.target.name}"'s engine has no navigate`);
       }
       try {
-        // The engine's navigate resolves a path against app.url, or a device's app.linkBase.
+        // The engine's navigate resolves a path against the handle's base URL, or a device's linkBase.
         await live.commands.run('navigate', () => live.commands.context.actions.navigate(path));
       } catch (cause) {
-        // With no app.url a path the engine cannot resolve (no app.linkBase on a device) is the call's mistake, APP_URL_REQUIRED: no later navigate fixes it.
+        // With no base URL a path the engine cannot resolve (no linkBase on a device) is the call's mistake, APP_URL_REQUIRED: no later navigate fixes it.
         // The action reports the engine's refusal as its own failure, with what the engine threw as its cause.
         const rawLabel = navigationLabel(path, base);
         const shown = rawLabel || 'the app';
@@ -674,7 +669,7 @@ export class SessionHost {
         setOpening(false);
       }
       if (!opened) {
-        return `No screen to show: target "${live.target.name}" has no app.url and its engine launches no pinned app, so nothing is open yet.`;
+        return `No screen to show: target "${live.target.name}" has no base URL and its engine launches no pinned app, so nothing is open yet.`;
       }
       live.openedApp = true;
       live.catalog.lines.opened(canNavigate ? base : undefined);
@@ -741,7 +736,7 @@ export class SessionHost {
       description: [
         'Open a live session on one target of an e2e project, or on an app with no project. The reply has the session ID and its tools.',
         "The target's config decides the engine, the app URL or pinned app, and any app command.",
-        'In a project without an e2e config file, pass engine and app: {engine: "@e2e-dev/web", app: {url: "http://localhost:3000"}}, or, for a desktop app on this computer, {engine: "@e2e-dev/desktop", app: {bundleId: "<app>"}}.',
+        'In a project without an e2e config file, pass engine with the app in its options: {engine: {package: "@e2e-dev/web", options: {app: {url: "http://localhost:3000"}}}}, or, for a desktop app on this computer, {engine: {package: "@e2e-dev/desktop", options: {app: {bundleId: "<app>"}}}}.',
         'Pass test to run one test first; the session opens on the screen where it passed or failed, and a failure and its line lead the reply.',
         'To use a held test, pass only attach: {attach: "k3f9"}.',
       ].join(' '),
@@ -757,7 +752,7 @@ export class SessionHost {
           .string()
           .min(1)
           .optional()
-          .describe('The page to open instead of the app\'s root: "/settings/members", against the app URL, or on a device against its app.linkBase'),
+          .describe('The page to open instead of the app\'s root: "/settings/members", against the app URL, or on a device against its linkBase'),
         test: z
           .string()
           .min(1)
@@ -779,17 +774,7 @@ export class SessionHost {
           ])
           .optional()
           .describe(
-            'Only where the project has no config file: the engine to open on. A package name calls its default export with no options: "@e2e-dev/web". An object passes options, and an option of this same shape is called first and replaced by its result, which is how an engine gets a device or browser provider: {package: "@e2e-dev/mobile", options: {platform: "ios", device: {package: "@e2e-dev/limrun", export: "limrun", options: {region: "eu"}}}}. Excludes target, config, and test',
-          ),
-        app: z
-          .looseObject({
-            url: z.string().min(1).optional().describe('The URL the session opens, and the base of relative navigation'),
-            bundleId: z.string().min(1).optional().describe("An installed app to launch, as the engine names one: a bundle id, a package, an app's name, or an executable's name"),
-            appPath: z.string().min(1).optional().describe("A build, relative to the server's working directory: a desktop .app or .exe the engine launches, or a mobile .app, .ipa, or .apk it installs and launches"),
-          })
-          .optional()
-          .describe(
-            "With engine: the app under test, with any key of a config target's app, such as launchArguments, permissions, or command. @e2e-dev/web needs url; @e2e-dev/mobile and @e2e-dev/desktop need bundleId or appPath",
+            'Only where the project has no config file: the engine to open on, with the app under test in its options: {package: "@e2e-dev/web", options: {app: {url: "http://localhost:3000"}}}. @e2e-dev/web needs app.url; @e2e-dev/mobile and @e2e-dev/desktop need app.bundleId or app.appPath, an appPath relative to the server\'s working directory. A package name alone calls its default export with no options. An option of this same shape is called first and replaced by its result, which is how an engine gets a device or browser provider: {package: "@e2e-dev/mobile", options: {platform: "ios", app: {bundleId: "com.example.app"}, device: {package: "@e2e-dev/limrun", export: "limrun", options: {region: "eu"}}}}. Excludes target, config, and test',
           ),
       }).strict(),
       readOnly: false,

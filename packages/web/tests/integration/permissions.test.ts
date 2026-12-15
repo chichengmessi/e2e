@@ -1,5 +1,5 @@
 /**
- * A web target's `app.permissions` in a real browser: headless Chromium
+ * A web engine's `app.permissions` in a real browser: headless Chromium
  * refuses the clipboard to a page unless the target grants it, by name or
  * with `'all'`, and a grant holds on every context a handle opens. Driven through the engine,
  * as core drives it.
@@ -7,10 +7,9 @@
 
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { BrowserContext } from 'playwright-core';
-import type { AppPermissionState } from '@e2e-dev/core/engine';
 import { surfaceOf, type WebEngine } from '../../src/index.ts';
 import { startFixtureApp, type FixtureApp } from '../helpers/fixture-app.ts';
-import { appAt, call, openHandle, startWorker, type OpenedHandle } from '../helpers/harness.ts';
+import { call, openHandle, startWorker, type OpenedHandle } from '../helpers/harness.ts';
 import type { WebWorker } from '../../src/worker.ts';
 
 const operation = () => call({ timeoutMs: 30_000 });
@@ -34,9 +33,8 @@ describe('app permissions', () => {
   });
 
   /** Starts one worker for a target granting `permissions` and opens a handle. */
-  async function boot(permissions?: Readonly<Record<string, AppPermissionState>> | 'all'): Promise<Booted> {
-    const declared = permissions === undefined ? {} : { permissions };
-    const { engine, worker } = await startWorker({}, { app: appAt(app.url, { declared }) });
+  async function boot(permissions?: Readonly<Record<string, 'grant' | undefined>> | 'all'): Promise<Booted> {
+    const { engine, worker } = await startWorker({ app: { url: app.url, permissions } });
     return { engine, worker, opened: await openHandle(worker) };
   }
 

@@ -457,8 +457,8 @@ describe('telemetry events', () => {
     const config = resolveConfig(
       {
         targets: [
-          { name: 'acme-web', engine, app: { url: 'https://acme.example/', command: { executable: 'node', args: ['acme-server.mjs'] } } },
-          { name: 'acme-staging', engine, app: { url: 'https://staging.acme.example/', environment: 'staging' }, video: 'retain-on-failure' },
+          { name: 'acme-web', engine, environment: 'production', command: { executable: 'node', args: ['acme-server.mjs'] }, readyUrl: 'https://acme.example/' },
+          { name: 'acme-staging', engine, environment: 'staging', video: 'retain-on-failure' },
         ],
         workers: 3,
         retries: 1,

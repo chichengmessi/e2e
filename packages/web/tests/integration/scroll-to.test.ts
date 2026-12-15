@@ -13,7 +13,7 @@ import { EngineError, type NodeRef, type ScrollEdge } from '@e2e-dev/core/engine
 import { CLOSED_SHADOW_ROOTS_INIT_SCRIPT } from '../../src/closed-shadow.ts';
 import { scrollToEdge } from '../../src/scroll-to.ts';
 import type { PlaywrightSurface } from '../../src/surface.ts';
-import { appAt, call, openHandle, startWorker, type OpenedHandle } from '../helpers/harness.ts';
+import { call, openHandle, startWorker, type OpenedHandle } from '../helpers/harness.ts';
 import type { WebWorker } from '../../src/worker.ts';
 
 let browser: Browser;
@@ -269,7 +269,7 @@ describe('scrollTo through the engine', () => {
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-    ({ worker } = await startWorker({}, { app: appAt(undefined, { site: '127.0.0.1' }) }));
+    ({ worker } = await startWorker());
     opened = await openHandle(worker);
     handle = opened.handle;
   });

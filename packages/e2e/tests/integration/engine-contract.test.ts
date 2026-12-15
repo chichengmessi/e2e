@@ -10,7 +10,7 @@ import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { engineFailure } from '../helpers/engine-runtime.ts';
-import { createFakeEngine, FAKE_APP, FAKE_APP_URL, FAKE_STORAGE, type FakeEngineHandle } from '../helpers/fake-engine.ts';
+import { createFakeEngine, FAKE_APP_URL, FAKE_STORAGE, type FakeEngineHandle } from '../helpers/fake-engine.ts';
 import { engineConfig } from '../helpers/fixture-config.ts';
 import { installFakeModel, judgment } from '../helpers/fake-model.ts';
 import { assertValidReport } from '../helpers/report-schema.ts';
@@ -18,7 +18,6 @@ import { freePort } from '../helpers/free-port.ts';
 import { contentsUnder, resultByTitle, runProject } from '../helpers/run-project.ts';
 import type { E2EConfig } from '../../src/index.ts';
 import { TestError, type EngineLaunchOptions } from '@e2e-dev/core/lib/engine/index';
-import { secrets } from '@e2e-dev/core/lib/secrets';
 
 const APP_URL = FAKE_APP_URL;
 
@@ -58,16 +57,15 @@ describe('runner <-> engine contract', () => {
       expect(resultByTitle(outcome, 'taps a node').status).toBe('passed');
       expect(fake.starts).toHaveLength(1);
       const info = fake.starts[0]!;
-      expect(info.app.site).toBe('127.0.0.1');
-      expect(info.app.origin).toBe(new URL(APP_URL).origin);
-      expect((info.app as { baseUrl?: unknown }).baseUrl).toBeUndefined();
+      // The engine holds its own app: start hands it none, nor any option of the engine's.
+      expect(info).not.toHaveProperty('app');
       expect((info as { testIdAttribute?: unknown }).testIdAttribute).toBeUndefined();
       expect(info.headed).toBe(false);
       // An engine without prepare hands its workers nothing.
       expect(info.resource).toBeUndefined();
 
       expect(fake.opens).toHaveLength(1);
-      expect(fake.opens[0]!.basicAuth).toBeUndefined();
+      expect(fake.opens[0]).not.toHaveProperty('basicAuth');
 
       const target = outcome.report.run.targets.find((entry) => entry.id === 'fake');
       expect(target?.engine).toEqual({ name: 'fake', version: '1.0.0' });
@@ -511,7 +509,7 @@ test.describe('wizard', { serial: true, retries: 1 }, () => {
         category: 'infrastructure',
         code: 'APP_UNREACHABLE',
         message: expect.stringMatching(
-          /^nothing answered at http:\/\/\S+ \(ERR_CONNECTION_REFUSED\); start the app there, point the target's app.url at where it runs, or give the target an app.command so the runner starts it$/,
+          /^nothing answered at http:\/\/\S+ \(ERR_CONNECTION_REFUSED\); start the app there, point the engine's app at where it runs, or give the target a command so the runner starts it$/,
         ),
       });
       expect(outcome.exitCode).toBe(3);
@@ -524,17 +522,18 @@ test.describe('wizard', { serial: true, retries: 1 }, () => {
     {
       name: 'the configured command',
       reuseExisting: false,
-      says: ["check the target's app.command output and app.url", 'Set app.command.log if output is not captured'],
+      says: ["check the target's command output and readyUrl", 'Set command.log if output is not captured'],
     },
     {
       name: 'a process it may not have started under reuseExisting',
       reuseExisting: true,
-      says: ['With reuseExisting the runner may use a process it did not start', 'app.command.log captures only a command the runner started'],
+      says: ["check that the process serving the target's readyUrl still runs", 'With reuseExisting the runner may use a process it did not start', 'command.log captures only a command the runner started'],
     },
   ])('points at $name when a managed app navigation is refused', async ({ reuseExisting, says }) => {
     const port = await freePort();
     const url = `http://127.0.0.1:${port}`;
     const refused = createFakeEngine({
+      app: { url },
       onNavigate() {
         throw engineFailure('APP_UNREACHABLE', 'NS_ERROR_CONNECTION_REFUSED');
       },
@@ -543,12 +542,13 @@ test.describe('wizard', { serial: true, retries: 1 }, () => {
       appUrl: url,
       config: engineConfig(refused.engine, {
         targets: [{ name: 'managed', engine: refused.engine,
-          app: { url, command: {
+          command: {
             executable: process.execPath,
             args: ['-e', `require('node:http').createServer((_request, response) => response.end('ready')).listen(${port}, '127.0.0.1');`],
             shutdownTimeout: 1000,
             ...(reuseExisting ? { reuseExisting } : {}),
-          } },
+          },
+          readyUrl: url,
         }],
       }),
     });
@@ -556,7 +556,7 @@ test.describe('wizard', { serial: true, retries: 1 }, () => {
       const error = resultByTitle(outcome, 'taps a node').attempts[0]?.error;
       expect(error?.code).toBe('APP_UNREACHABLE');
       for (const text of says) expect(error?.message).toContain(text);
-      expect(error?.message).not.toContain('give the target an app.command');
+      expect(error?.message).not.toContain('give the target a command');
     } finally {
       project.cleanup();
     }
@@ -660,8 +660,9 @@ test.describe('wizard', { serial: true, retries: 1 }, () => {
   );
 
   it(
-    'opens each handle with the app\'s basicAuth resolved from a provider, and redacts the password and its encoding from what the run writes',
+    'redacts what an engine echoes of its app credentials when the config declares them as secrets',
     async () => {
+      // The engine holds the app's credentials. The run knows a value only as config.secrets declares it, so a project declares each form the engine may echo.
       const password = 'gate-provider-pass-7Qx';
       const encoded = Buffer.from(`ada:${password}`, 'utf8').toString('base64');
       const fake = createFakeEngine({
@@ -674,15 +675,15 @@ test.describe('wizard', { serial: true, retries: 1 }, () => {
         {
           appUrl: APP_URL,
           config: {
-            targets: [{ name: 'fake', engine: fake.engine, app: { ...FAKE_APP, basicAuth: { username: 'ada', password: secrets.get('gate') } } }],
-            secrets: { gate: () => password },
+            targets: [{ name: 'fake', engine: fake.engine }],
+            secrets: { gate: password, gateHeader: encoded },
           },
         },
       );
       try {
-        expect(fake.opens.map((open) => open.basicAuth)).toEqual([{ username: 'ada', password }]);
+        expect(fake.opens.every((open) => !('basicAuth' in open))).toBe(true);
         const attempt = resultByTitle(outcome, 'taps a node').attempts[0]!;
-        expect(attempt.error?.message).toContain('the gate refused <secret:gate>');
+        expect(attempt.error?.message).toContain('the gate refused <secret:gate> sent as Basic <secret:gateHeader>');
         expect(JSON.stringify(outcome.report)).not.toContain(password);
         expect(JSON.stringify(outcome.report)).not.toContain(encoded.replace(/=+$/, ''));
         for (const [file, content] of contentsUnder(path.join(project.dir, '.e2e'))) {
@@ -733,8 +734,8 @@ test.describe('wizard', { serial: true, retries: 1 }, () => {
           appUrl: APP_URL,
           config: engineConfig(fake.engine, {
             targets: [
-              { name: 'first', engine: fake.engine, app: FAKE_APP },
-              { name: 'second', engine: fake.engine, app: FAKE_APP },
+              { name: 'first', engine: fake.engine },
+              { name: 'second', engine: fake.engine },
             ],
           }),
         },
@@ -792,8 +793,8 @@ test('pokes the gadget where there is one', async ({ screen, platform, context }
           appUrl: APP_URL,
           config: {
             targets: [
-              { name: 'plain', engine: plain.engine, app: FAKE_APP },
-              { name: 'gadgets', engine: gadgets.engine, app: FAKE_APP },
+              { name: 'plain', engine: plain.engine },
+              { name: 'gadgets', engine: gadgets.engine },
             ],
           },
         },
@@ -1255,7 +1256,7 @@ test('fails on purpose', async ({ screen }) => {
 
   /** A config that sets no recording, so `--video` is the only one asking. */
   const plainConfig = (fake: FakeEngineHandle): Partial<E2EConfig> => ({
-    targets: [{ name: 'fake', engine: fake.engine, app: FAKE_APP }],
+    targets: [{ name: 'fake', engine: fake.engine }],
   });
 
   it(

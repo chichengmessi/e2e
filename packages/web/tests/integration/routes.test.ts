@@ -23,7 +23,7 @@ import { EngineError, TestError, type EngineStepFactory } from '@e2e-dev/core/en
 import type { PlaywrightSurface } from '../../src/surface.ts';
 import type { WebRoute } from '../../src/browser.ts';
 import { urlResolver } from '../../src/page-members.ts';
-import { drive, appAt, driverOf, call, openHandle, startWorker, testStep, type OpenedHandle, type RecordedStep, type Driver } from '../helpers/harness.ts';
+import { drive, driverOf, call, openHandle, startWorker, testStep, type OpenedHandle, type RecordedStep, type Driver } from '../helpers/harness.ts';
 import type { WebWorker } from '../../src/worker.ts';
 
 interface Echo {
@@ -115,7 +115,7 @@ describe('browser route and waitForResponse decisions', () => {
     unlistedOrigin = `http://127.0.0.1:${unlisted.port}`;
     listedOrigin = `http://127.0.0.1:${listed.port}`;
     writeFileSync(path.join(projectRoot, 'quote.json'), '{"cents":4200}\n');
-    ({ worker } = await startWorker({ headers: { 'X-Gate': 'open-sesame' }, credentialOrigins: [listedOrigin] }, { projectRoot, app: appAt(`${origin}/`) }));
+    ({ worker } = await startWorker({ app: { url: `${origin}/` }, headers: { 'X-Gate': 'open-sesame' }, credentialOrigins: [listedOrigin] }, { projectRoot }));
   });
 
   beforeEach(async () => {
@@ -476,7 +476,7 @@ describe('browser route and waitForResponse decisions', () => {
   });
 
   /** The context on a target with no `app.url`, whose base URL throws as the harness's does. */
-  const noAppUrlBrowser = () => drive(surface, testStep(), urlResolver(appAt(undefined, { site: '127.0.0.1' })));
+  const noAppUrlBrowser = () => drive(surface, testStep(), urlResolver({}));
 
   it.each([
     ['an absolute URL', (): string | RegExp => `${origin}/api/quote`],

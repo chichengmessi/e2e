@@ -1,5 +1,5 @@
 /**
- * The command a target's `app.command` is declared with: its shape checked
+ * The command a target's `command` is declared with: its shape checked
  * once, where it is declared, so the rest of the resolution only ever sees
  * strings.
  */
@@ -12,6 +12,7 @@ import { insideProjectRoot } from '@e2e-dev/core/lib/internal/paths';
 import { isSecret } from '@e2e-dev/core/lib/secrets';
 import type { CommandConfig } from '../types/project.ts';
 import { describeValue, timerMs } from '@e2e-dev/core/lib/config/validate';
+import { isPlainObject } from '@e2e-dev/core/lib/internal/options';
 
 /**
  * How a spawned process counts as ready: a URL that answers, or the process
@@ -37,15 +38,14 @@ const COMMAND_KEYS: readonly string[] = Object.keys({
 
 /**
  * A config value that must be a string. A `secrets.get()` handle is named as
- * one: the process would receive `[object Object]`, and only an engine option
- * that declares secrets resolves a handle to its value.
+ * one: the process would receive `[object Object]`.
  */
 function commandString(value: unknown, label: string): string {
   if (typeof value === 'string') return value;
   if (isSecret(value)) {
     throw new ConfigurationError(
       'INVALID_CONFIG',
-      `${label} must be a string, got secrets.get(${JSON.stringify(value.name)}): only a target's app.basicAuth.password accepts a handle; pass the value itself, read from process.env`,
+      `${label} must be a string, got secrets.get(${JSON.stringify(value.name)}): a command takes the value itself, read from process.env`,
     );
   }
   throw new ConfigurationError('INVALID_CONFIG', `${label} must be a string, got ${describeValue(value)}`);
@@ -135,7 +135,7 @@ export function normalizeCommand(command: CommandConfig, label: string): Command
  * Validates an `env` object and returns a frozen copy with every `undefined`
  * entry dropped. Every remaining value must be a string.
  */
-export function envVariables(env: Readonly<Record<string, unknown>>, label: string): Readonly<Record<string, string>> {
+function envVariables(env: Readonly<Record<string, unknown>>, label: string): Readonly<Record<string, string>> {
   return Object.freeze(
     Object.fromEntries(
       Object.entries(env)
@@ -167,4 +167,16 @@ export function digestCommand(command: CommandConfig) {
     ...rest,
     env: env === undefined || typeof env === 'function' ? undefined : Object.fromEntries(Object.keys(env).map((key) => [key, { envName: key }])),
   });
+}
+
+/**
+ * Validates the object returned by a `command.env` function the same way as
+ * an `env` object at config load. `label` names the command in errors
+ * (`target "web" command`).
+ */
+export function returnedEnv(returned: unknown, label: string): Readonly<Record<string, string>> {
+  if (!isPlainObject(returned)) {
+    throw new ConfigurationError('INVALID_CONFIG', `${label}.env must return an object of variable names to strings, like { PORT: '3000' }, got ${typeof returned === 'string' ? 'a string' : describeValue(returned)}`);
+  }
+  return envVariables(returned, `${label}.env`);
 }

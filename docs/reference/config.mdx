@@ -20,8 +20,7 @@ export default {
   targets: [
     {
       name: 'web',
-      engine: web({ browser: 'chromium' }),
-      app: { url: process.env.APP_URL ?? 'http://localhost:3000' },
+      engine: web({ browser: 'chromium', app: { url: process.env.APP_URL ?? 'http://localhost:3000' } }),
     },
   ],
 } satisfies E2EConfig;
@@ -44,11 +43,9 @@ export default defineConfig({
   services: { email },
   targets: [
     {
-      engine: web(),
-      app: {
-        url: 'http://127.0.0.1:0',
-        command: { executable: 'node', args: ['app/server.mjs'], env: ({ services }) => ({ PORT: '{port}', EMAIL_API_URL: services.email.url }) },
-      },
+      engine: web({ app: { url: 'http://127.0.0.1:3000' } }),
+      command: { executable: 'node', args: ['app/server.mjs'], env: ({ services }) => ({ PORT: '3000', EMAIL_API_URL: services.email.url }) },
+      readyUrl: 'http://127.0.0.1:3000',
     },
   ],
 });
@@ -103,22 +100,22 @@ export function defineConfig<
 The full declaration is [`E2EConfig`](#e2econfig).
 
 - An unknown key at any level is `INVALID_CONFIG`. There is no top-level
-  `app` key: each target declares [the app it tests](#the-app-under-test).
+  `app` key: each target's engine takes [the app it tests](#the-app-under-test).
 - Every numeric value must be a safe integer, apart from the fractions in
   [`expect.toHaveScreenshot`](#expect-tohavescreenshot).
-- Every timeout in milliseconds, here and in `app.command` and `agents`, is at
+- Every timeout in milliseconds, here and in `command` and `agents`, is at
   most 2147483647 (about 24 days). A larger one is `INVALID_CONFIG`.
 - An optional key takes a value or is left out. Under
   `exactOptionalPropertyTypes`, `undefined` is a type error, so
   `store: process.env.CACHE_URL && createStore(...)` fails to compile. At
   runtime, `undefined` counts as unset.
-- The target's `app` fields also accept `undefined` in their types, so they
-  can read `process.env` directly. Spread any other key that depends on the
+- An engine factory's `app` fields also accept `undefined` in their types,
+  so they can read `process.env` directly. Spread any other key that depends on the
   environment in only when it has a value:
 
 ```ts
 export default {
-  targets: [{ engine: web(), app: { url: 'http://localhost:3000' } }],
+  targets: [{ engine: web({ app: { url: 'http://localhost:3000' } }) }],
   ...(process.env.CACHE_URL === undefined ? {} : { cache: { store: createStore(process.env.CACHE_URL) } }),
 } satisfies E2EConfig;
 ```
@@ -468,14 +465,14 @@ ignoreSnapshots: process.platform !== 'linux', // default: false
 
 ### targets
 
-A target is one named surface tests run on: the app under test and the
-[engine](#engine) that drives it. `targets` is required and holds at least
-one.
+A target is one named surface tests run on: the [engine](#engine) that
+drives it, which takes the [app under test](#the-app-under-test), and the
+command that starts the app. `targets` is required and holds at least one.
 
 ```ts title="e2e.config.ts"
 targets: [
-  { name: 'chromium', engine: web(), app: { url: 'http://localhost:3000' } },
-  { name: 'firefox', engine: web({ browser: 'firefox' }), app: { url: 'http://localhost:3000' } },
+  { name: 'chromium', engine: web({ app: { url: 'http://localhost:3000' } }) },
+  { name: 'firefox', engine: web({ browser: 'firefox', app: { url: 'http://localhost:3000' } }) },
 ],
 ```
 
@@ -483,12 +480,15 @@ targets: [
 | --- | --- | --- |
 | [`name`](#name) | `string` | the platform |
 | [`engine`](#engine) | `Engine` | required |
-| [`app`](#the-app-under-test) | `TargetApp` | - |
+| [`identity`](#identity) | `string` | the base URL's origin and path |
+| [`environment`](#environment) | `'test' \| 'staging' \| 'production'` | `'test'` |
+| [`command`](#command) | `CommandConfig` | - |
+| [`readyUrl`](#readyurl) | `string` | required with `command` |
 | [`trace`](#trace) | `RecordingMode` | the config's `trace` |
 | [`video`](#video) | `RecordingMode` | the config's `video` |
 | [`fullyParallel`](#fullyparallel) | `boolean` | the config's |
 
-- `{ engine: web(), app: { url } }` is a complete target.
+- `{ engine: web({ app: { url } }) }` is a complete target.
 - A test whose `platforms` leaves out the target's platform, or whose
   [`targets`](/reference/test#targets) leaves out its name, is skipped for
   it. A `test.setup` that a selected test depends on must be runnable there,
@@ -511,77 +511,102 @@ name: 'chromium', // default: the platform
 #### `engine`
 
 The engine driving the surface: `web(...)`, `mobile(...)`, or any
-`Engine` (such as one built with `defineEngine`).
+`Engine` (such as one built with `defineEngine`). The engine takes the
+[app under test](#the-app-under-test).
 
 ```ts
-engine: web({ browser: 'firefox' }),
+engine: web({ browser: 'firefox', app: { url: 'http://localhost:3000' } }),
 ```
 
 Each target uses the platform its engine declares.
 
+#### `identity`
+
+The stable identity keying replay cache and session entries.
+
+```ts
+identity: 'checkout-web', // default: the origin and base path of the URL the engine opens
+```
+
+Without it, entries key on the origin and base path of the engine's URL.
+Set a stable value to reuse entries across preview URLs. An engine with no URL, such as `mobile()` or `desktop()`, keys
+entries on the target, the engine, and `environment` alone, so give two
+targets on one engine that test different apps their own `identity`.
+
+<Note>
+Different apps must have different identities. A shared identity replays
+recordings across them.
+</Note>
+
+#### `environment`
+
+Labels the target in the report and joins the cache and session identity
+digest. It never gates a run.
+
+```ts
+environment: 'staging', // default: 'test'
+```
+
+`'test'`, `'staging'`, or `'production'`. The runner doesn't infer it from
+the app's host, so set it for a target that runs against a deployed app.
+
 ### The app under test
 
-A target declares the app it tests in `app`; the engine only drives it. A
-browser target names the URL it opens, a device target the installed app or
-the build it launches.
+The engine factory takes the app it drives in its `app` option. A browser
+engine takes the URL it opens, a device or desktop engine the installed app or
+the build it launches. The target itself holds what the runner does around
+the app: the [`command`](#command) that starts it and the
+[`readyUrl`](#readyurl) it polls.
 
 ```ts title="e2e.config.ts"
 targets: [
   {
     name: 'web',
-    engine: web({ viewport: { width: 1440, height: 900 } }),
-    app: {
-      url: 'http://localhost:3000',
-      command: { executable: 'npm', args: ['run', 'dev'] },
-      readyUrl: 'http://localhost:3000/health',
-    },
+    engine: web({ viewport: { width: 1440, height: 900 }, app: { url: 'http://localhost:3000' } }),
+    command: { executable: 'npm', args: ['run', 'dev'] },
+    readyUrl: 'http://localhost:3000/health',
   },
   {
     name: 'ios',
-    engine: mobile({ platform: 'ios' }),
-    app: {
-      bundleId: 'com.example.app',
-      appPath: './build/App.app',
-      launchArguments: ['-e2e', 'YES'],
-      permissions: { camera: 'grant' },
-    },
+    engine: mobile({
+      platform: 'ios',
+      app: {
+        bundleId: 'com.example.app',
+        appPath: './build/App.app',
+        launchArguments: ['-e2e', 'YES'],
+        permissions: { camera: 'grant' },
+      },
+    }),
   },
 ],
 ```
 
-| Option | Type | Default |
+| `app` field | Engines | Type |
 | --- | --- | --- |
-| [`url`](#url) | `string` | - |
-| [`basicAuth`](#basicauth) | `{ username: string; password: string \| Secret }` | - |
-| [`bundleId`](#bundleid) | `string` | - |
-| [`appPath`](#apppath) | `string` | - |
-| [`linkBase`](#linkbase) | `string` | - |
-| [`identity`](#identity) | `string` | derived from the app |
-| [`environment`](#environment) | `'test' \| 'staging' \| 'production'` | `'test'` or `'production'` |
-| [`launchArguments`](#launcharguments) | `string[] \| Record<string, LaunchArgumentValue>` | - |
-| [`permissions`](#permissions) | `Record<string, AppPermissionState \| undefined> \| 'all'` | - |
-| [`command`](#command) | `CommandConfig` | - |
-| [`readyUrl`](#readyurl) | `string` | `url` |
+| [`url`](#url) | `web()` | `string` |
+| [`basicAuth`](#basicauth) | `web()` | `{ username: string; password: string }` |
+| [`bundleId`](#bundleid) | `mobile()`, `desktop()` | `string` |
+| [`appPath`](#apppath) | `mobile()`, `desktop()`, `electron()` | `string` |
+| [`linkBase`](#linkbase) | `mobile()` | `string` |
+| [`launchArguments`](#launcharguments) | `mobile()`, `desktop()`, `electron()` | `string[] \| Record<string, LaunchArgumentValue>` |
+| [`permissions`](#permissions) | `web()`, `mobile()` | `Record<string, AppPermissionState \| undefined> \| 'all'` |
 
-Each engine checks the keys at config load, with `INVALID_CONFIG` naming the
-target. A target with `app` needs an [engine](#engine).
+The factory checks the app when you call it and throws `INVALID_CONFIG` for
+one it can't drive.
 
-- A `web()` target needs `app.url` and refuses `bundleId`, `appPath`, and
-  `launchArguments`.
-- A `mobile()` target needs `app.bundleId` or `app.appPath`. `app.url` on a
-  mobile target is not supported yet.
-- A `desktop()` target needs `app.bundleId` or `app.appPath` and refuses
-  `app.url` and `app.permissions`. With both, it launches the `appPath`
-  build, which `bundleId` must name: its bundle id on macOS, its executable
-  name on Windows (with or without `.exe`, in any case).
-- `app.linkBase` is only available on `mobile()`. Other built-in engines reject it.
-- An unknown key in `app` or `app.command` fails with a did-you-mean.
+- `web()` needs `app.url`.
+- `mobile()` needs `app.bundleId` or `app.appPath`.
+- `desktop()` needs `app.bundleId` or `app.appPath`. With both, it launches
+  the `appPath` build, which `bundleId` must name: its bundle id on macOS, its
+  executable name on Windows (with or without `.exe`, in any case).
+- `electron()` needs `app.appPath` unless you give it an executable path.
+- An unknown key in `app` fails with a did-you-mean.
 
 <Note>
-The old spellings are unknown keys and fail at config load with
-`INVALID_CONFIG`: `web({ url })` and the other app options of `web()` and
-`mobile()`, `mobile({ app })` (now `app.bundleId`), an app key directly on the
-target, and a top-level `app` or `url`.
+The old spellings fail at config load with `INVALID_CONFIG`: an `app` key on
+the target (move `app.command`, `app.readyUrl`, `app.identity`, and
+`app.environment` onto the target, and the rest into the engine's `app`), a
+top-level `app` or `url`, and `web({ url })`.
 </Note>
 
 #### `url`
@@ -598,16 +623,14 @@ url: 'http://localhost:3000',
 - Plain HTTP is accepted for loopback hosts only.
 - A `file:` URL opens one file on this machine in a locally launched
   browser: see [a file as the app](#a-file-as-the-app).
-- Port `0` on `127.0.0.1` or `[::1]` asks for a [free port](#free-ports).
+- The port is fixed: port `0` is `INVALID_APP_URL`. See [fixed ports](#free-ports).
 - Its origin scopes engine request credentials, and its site scopes observed
   frames: see [the app's site](#the-apps-site).
 
 | Throws | When |
 | --- | --- |
-| `INVALID_APP_URL` | Port `0` on any host other than `127.0.0.1` or `[::1]`, `localhost` included. |
-| `INVALID_APP_URL` | A `file:` URL with a host, or one that names a directory. |
-| `INVALID_CONFIG` | A port-0 `url` with nothing to start on it (no `app.command`). |
-| `INVALID_CONFIG` | A `file:` URL on a `web()` target with a browser provider, `connect`, `headers`, or `basicAuth`, or on an engine that [refuses a file](/reference/engine#validate). |
+| `INVALID_APP_URL` | Port `0`, a `file:` URL with a host, or one that names a directory. |
+| `INVALID_CONFIG` | A `file:` URL on a `web()` engine with a browser provider, `connect`, `headers`, or `basicAuth`, or on an engine that can't open a file. |
 
 #### `basicAuth`
 
@@ -615,30 +638,35 @@ HTTP Basic credentials for the origin of `url`. The browser answers a `401`
 challenge from that origin with them.
 
 ```ts
-import { secrets } from 'e2e';
+const stagingPassword = process.env.STAGING_PASSWORD!;
 
-app: {
-  url: 'https://staging.example.com',
-  basicAuth: { username: 'staging', password: secrets.get('stagingPassword') },
-},
+export default defineConfig({
+  secrets: { stagingPassword },
+  targets: [{
+    engine: web({
+      app: {
+        url: 'https://staging.example.com',
+        basicAuth: { username: 'staging', password: stagingPassword },
+      },
+    }),
+  }],
+});
 ```
 
-- `password` is a string or a [`secrets.get(name)`](#secrets-in-app-basicauth)
-  handle. A plain string is registered as the secret
-  `<target>.basicAuth.password`, so it's redacted like a configured one.
-- The engine gets the password resolved when each test's context opens, and
-  the base64 credential of the `Authorization` header it becomes is redacted
-  too.
+- `password` is a plain string. Declare the same value in
+  [`secrets`](#secrets) so reports, traces, and the agent see it redacted.
+  See [secrets in `app.basicAuth`](/reference/security#secrets-in-app-basicauth).
 - [`web()`](/reference/web#basicauth) sends it, and to the origins in
   `credentialOrigins` too.
 
 | Throws | When |
 | --- | --- |
-| `INVALID_CONFIG` | No `url`, a `file:` URL, an empty `username` or one with `:`, an empty `password`, an unknown key, a `secrets.get()` name no `secrets` entry has, or a plain password too short to redact. |
+| `INVALID_CONFIG` | No `url`, a `file:` URL, an empty `username` or one with `:`, an empty `password`, or an unknown key. |
+
 #### `bundleId`
 
 The installed app a device launches: a bundle id, an Android package name, or
-a display name the device resolves (`Settings`). On a `desktop()` target, the
+a display name the device resolves (`Settings`). On `desktop()`, the
 bundle id or name of an installed macOS app, or the executable name of an
 installed Windows app (`mspaint`).
 
@@ -651,7 +679,7 @@ A link is `INVALID_CONFIG`: a test opens one with `screen.navigate`.
 #### `appPath`
 
 The build the suite runs against, an iOS `.app` bundle or an Android `.apk`,
-resolved against the project root. On a `desktop()` target, a macOS `.app`
+resolved against the project root. On `desktop()`, a macOS `.app`
 bundle or a Windows `.exe`.
 
 ```ts
@@ -682,38 +710,8 @@ linkBase: 'shopapp://', // screen.navigate('/orders/42') opens shopapp://orders/
 
 | Throws | When |
 | --- | --- |
-| `INVALID_CONFIG` | The engine opens no links (a `web()` target), the target declares `app.url`, the value is not an absolute URL or a scheme, it has a query or fragment (an empty `?` or `#` included), it has leading or trailing whitespace, or it names `file:`, `data:`, `javascript:`, `view-source:`, `blob:`, or `filesystem:`. |
+| `INVALID_CONFIG` | The engine opens no links (`web()`), the value is not an absolute URL or a scheme, it has a query or fragment (an empty `?` or `#` included), it has leading or trailing whitespace, or it names `file:`, `data:`, `javascript:`, `view-source:`, `blob:`, or `filesystem:`. |
 | `POLICY_DENIED` | `screen.navigate` got a link on a scheme other than `http:`, `https:`, or the link base's own, or a link with credentials (`user:pass@`). |
-
-#### `identity`
-
-The stable identity keying replay cache and session entries.
-
-```ts
-identity: 'checkout-web', // default: the URL's origin and base path (a file: URL whole), else bundleId, else appPath
-```
-
-A `file:` URL has no origin, so its default is the whole URL. Set a stable
-value to reuse entries across preview URLs or versioned build paths. With a
-[free port](#free-ports), the default derives from the declared `:0`, not the
-port the run picks.
-
-<Note>
-Different apps must have different identities. A shared identity replays
-recordings across them.
-</Note>
-
-#### `environment`
-
-Labels the target in the report and joins the cache and session identity
-digest. It never gates a run.
-
-```ts
-environment: 'staging', // default: 'test' for a local host or no URL, else 'production'
-```
-
-- `'test'`, `'staging'`, or `'production'`.
-- A local host is a loopback, `.localhost`, or `.test` host.
 
 #### `launchArguments`
 
@@ -763,7 +761,7 @@ Each is `'grant'`, `'deny'`, or `'reset'`. An `undefined` value is the
 permission left out. `permissions: 'all'` grants every permission the
 target's engine can grant.
 
-- A `mobile()` target sets each one before every fresh launch. See
+- `mobile()` sets each one before every fresh launch. See
   [permissions](/reference/mobile#engine).
 - A `web()` target takes `'grant'` only and grants it to every page of the
   attempt, on any origin. Headless Chromium refuses a permission left out. See
@@ -787,7 +785,7 @@ path: a dev server, or Metro for a debug build.
 ```ts
 command: {
   executable: 'pnpm',
-  args: ['dev', '--port', '{port}'],
+  args: ['dev', '--port', '3000'],
   inheritEnv: ['STRIPE_*'],
   startupTimeout: 120_000, // default: 60000
 },
@@ -798,7 +796,7 @@ command: {
 | `executable` | `'npm'` | required |
 | `args` | `['run', 'dev']` | none |
 | `cwd` | `'apps/web'` | the project root |
-| `env` | `{ PORT: '{port}' }` | none |
+| `env` | `{ PORT: '3000' }` | none |
 | `inheritEnv` | `['STRIPE_*']` | none |
 | `startupTimeout` | `120_000` | `60000` |
 | `shutdownTimeout` | `5_000` | `10000` |
@@ -812,8 +810,7 @@ command: {
   `spawn EINVAL`. Start the server with `node` and its script, such as
   `executable: 'node', args: ['server.mjs']`, or run inside WSL as the
   [quickstart](/quickstart) suggests.
-- `args` pass verbatim. `{port}` in `args` and `env` values expands to the
-  port of `url`.
+- `args` pass verbatim.
 - `cwd` resolves from the project root.
 - The child inherits only `PATH`, `HOME`, the temp-directory variables, the
   variables `inheritEnv` matches, and `command.env`. Pass what the app needs
@@ -865,8 +862,7 @@ command: {
 | `INVALID_CONFIG` | A bare `'*'` in `inheritEnv`. |
 | `INVALID_CONFIG` | An `args` entry or `env` value that is not a string, a number or a `secrets.get()` handle included. |
 | `INVALID_CONFIG` | An `env` function that throws an error without its own error code, or returns anything other than an object of strings and `undefined` values. |
-| `INVALID_CONFIG` | `reuseExisting` on an app whose `url` asks for port 0: a process already running cannot serve the port the run assigns. |
-| `APP_URL_REQUIRED` | An `app.command` with neither `app.url` nor `app.readyUrl`, at config load. |
+| `APP_URL_REQUIRED` | A `command` without a `readyUrl`, at config load. |
 | `APP_ALREADY_RUNNING` | Without `reuseExisting`, a `readyUrl` that already answers. |
 | `APP_UNREACHABLE` | The command fails to spawn, its `log` cannot be opened, `startupTimeout` expires, the command exits before readiness, it exits unexpectedly during `e2e run`, or an `env` function doesn't return within `startupTimeout`. |
 
@@ -878,20 +874,21 @@ The full declaration is [`CommandConfig`](#commandconfig).
 
 #### `readyUrl`
 
-The URL polled until `command` is ready, at a 200-499 status.
+The http(s) URL polled until `command` is ready, at a 200-499 status.
 
 ```ts
-readyUrl: 'http://localhost:3000/health', // default: url
+readyUrl: 'http://localhost:3000/health',
 ```
 
-- Required without a `url`.
-- `{port}` in it is the port of `url`.
+- Required with `command`, and `INVALID_CONFIG` without one.
+- The runner doesn't derive it from the engine's `app.url`. Repeat the URL
+  when the app answers there.
 
 #### The app's site
 
 A test or the agent may open any http(s) URL, and `about:blank`. Every other
 scheme (`file:`, `data:`, `javascript:`, `view-source:`, `blob:`) is
-`POLICY_DENIED`. The site of `url` is its registrable domain:
+`POLICY_DENIED`. The site of the engine's `app.url` is its registrable domain:
 `app.example.com` and `auth.example.com` are one site. Child frames off the
 site stay out of observations.
 
@@ -900,7 +897,7 @@ site stay out of observations.
 ```ts
 import { pathToFileURL } from 'node:url';
 
-app: { url: pathToFileURL('dist/index.html').href },
+engine: web({ app: { url: pathToFileURL('dist/index.html').href } }),
 ```
 
 - Navigation takes a `file:` URL only for a file in that file's directory or
@@ -910,8 +907,7 @@ app: { url: pathToFileURL('dist/index.html').href },
 - That directory is what the agent may read. Keep the file in a folder
   that holds only the app, not in a project root beside `.env`. See
   [Navigation](/reference/security#navigation).
-- A file has no site and no origin, and the `environment` defaults to
-  `'test'`. Observations read a frame only while the browser shows it
+- A file has no site and no origin. Observations read a frame only while the browser shows it
   blank or `srcdoc`, which includes a blank frame the page wrote into
   (Firefox shows that frame at the page's URL, so there it stays out); a
   frame that loads another file stays out, even when it moves there while
@@ -920,40 +916,36 @@ app: { url: pathToFileURL('dist/index.html').href },
   `agent.assert` with
   `vision: true` judges from the tree, `vision: 'only'` is `POLICY_DENIED`,
   and neither `agent.assert` nor a failure keeps a screenshot.
-- A `command` beside it needs a `readyUrl`, since a file answers no poll.
-- A `web()` target with a browser provider or `connect` refuses it, and so
-  does every other built-in engine. Core accepts a file
-  for any engine and the engine [refuses one](/reference/engine#validate) it
-  can't open.
+- A `web()` engine with a browser provider or `connect` refuses it, and so
+  does every other built-in engine.
 - An `agent.act` recording is keyed by the file's absolute path, so it
   replays only where the file sits at that path.
 
 The browser engine's [`headers`](/reference/web#headers) and
 [`basicAuth`](#basicauth) are scoped tighter, to the origin of
-`url` (scheme, host, and port, the run's free port included) plus the
+`url` (scheme, host, and port) plus the
 origins you list. See
 [request credentials](/reference/security#request-credentials).
 
-#### Free ports
+<a id="free-ports" />
 
-A `url` on a literal loopback address with port `0` (`http://127.0.0.1:0`,
-`http://[::1]:0`) asks the run for a free TCP port. The port replaces the `0`
-in the base URL, the default `readyUrl`, and the report. The command must
-take the port through `{port}` in `args` or `env`.
+#### Fixed ports
+
+The app runs on a fixed port: write the same port in the engine's `app.url`,
+the command, and `readyUrl`.
 
 ```ts title="e2e.config.ts"
-engine: web(),
-app: {
-  url: 'http://127.0.0.1:0',
-  command: { executable: 'pnpm', args: ['dev', '--port', '{port}'], env: { PORT: '{port}' } },
-},
+engine: web({ app: { url: 'http://127.0.0.1:3000' } }),
+command: { executable: 'pnpm', args: ['dev', '--port', '3000'], env: { PORT: '3000' } },
+readyUrl: 'http://127.0.0.1:3000',
 ```
 
-- `localhost:0` is [`INVALID_APP_URL`](#url). Write the address the command
-  will bind.
-- Each target asking for port `0` gets its own port and its own process. Two
-  targets that declare the same command on a fixed port share one.
-- Tests read the allocated URL from [`app.baseUrl`](/reference/web#baseurl).
+- Port `0` is [`INVALID_APP_URL`](#url), and `{port}` in `args`, `env`, or
+  `readyUrl` passes as written.
+- For a port picked at run time, pass it via the environment (for example
+  `process.env.PORT`) before the config evaluates, or reserve it before
+  constructing the engine and `readyUrl`.
+- Two targets that declare the same command share one process.
 
 ### output
 
@@ -1104,8 +1096,8 @@ share one directory.
 trace: 'on',
 video: 'retain-on-failure',
 targets: [
-  { name: 'chromium', engine: web(), app: { url } },
-  { name: 'firefox', engine: web({ browser: 'firefox' }), app: { url }, video: 'on-first-retry' },
+  { name: 'chromium', engine: web({ app: { url } }) },
+  { name: 'firefox', engine: web({ browser: 'firefox', app: { url } }), video: 'on-first-retry' },
 ],
 ```
 
@@ -1250,7 +1242,7 @@ import { gateway } from 'ai';
 import { houseBrain } from './house-brain.ts';
 
 export default {
-  targets: [{ engine: web(), app: { url: 'http://localhost:3000' } }],
+  targets: [{ engine: web({ app: { url: 'http://localhost:3000' } }) }],
   agents: {
     default: { model: gateway('openai/gpt-6-luna-fast') },
     ux: { model: gateway('openai/gpt-6-luna-fast'), system: 'Check labels, contrast, and keyboard access.' },
@@ -1522,7 +1514,7 @@ import { gateway } from 'ai';
 import { decisionFilter } from '@e2e-dev/decision';
 
 export default {
-  targets: [{ engine: web(), app: { url: 'http://localhost:3000' } }],
+  targets: [{ engine: web({ app: { url: 'http://localhost:3000' } }) }],
   filters: [decisionFilter({ model: gateway.decisionModel('typesafe-ai/jev') })],
 } satisfies E2EConfig;
 ```
@@ -1559,7 +1551,7 @@ const inbox = defineService({
 
 export default defineConfig({
   services: { inbox },
-  targets: [{ engine: web(), app: { url: 'http://localhost:3000' } }],
+  targets: [{ engine: web({ app: { url: 'http://localhost:3000' } }) }],
 });
 ```
 
@@ -1585,7 +1577,7 @@ entry set to `undefined` starts nothing, and its value in tests is
 
 One instance of each service is shared across all workers. The values are
 available in tests through the [`services` fixture](/reference/test#services),
-in the argument to an [`env` function](#command) on `app.command`, and in a
+in the argument to an [`env` function](#command) on `command`, and in a
 [`tools`](#tools) function. See [Services](/services) for a full example.
 
 | Throws | When |
@@ -1708,9 +1700,8 @@ await screen.getByLabel('API key').fill(secrets.get('apiKey'));
 ```
 
 - It has no plaintext accessor and is accepted only by `locator.fill`,
-  `agent.act`, `agent.assert`, and `agent.waitFor` params, and
-  `app.basicAuth.password`.
-- `locator.fill`, `agent.act`, and `app.basicAuth` resolve the reference against
+  `agent.act`, `agent.assert`, and `agent.waitFor` params.
+- `locator.fill` and `agent.act` resolve the reference against
   the active run's `config.secrets`, masking the value in every observation and
   redacting it from logs, traces, and the report. `agent.assert` and
   `agent.waitFor` params only verify that the name is configured; their secrets
@@ -1723,24 +1714,21 @@ await screen.getByLabel('API key').fill(secrets.get('apiKey'));
 
 #### Secrets in `app.basicAuth`
 
-`secrets.get(name)` returns a reference by name that
-[`app.basicAuth`](#basicauth) can hold.
+[`app.basicAuth`](#basicauth) takes the password as a plain string, not a
+`secrets.get()` reference. Declare the same value in `secrets` to redact it.
 
 ```ts
-app: { url, basicAuth: { username, password: secrets.get('previewPassword') } },
+const previewPassword = process.env.PREVIEW_PASSWORD!;
+
+export default defineConfig({
+  secrets: { previewPassword },
+  targets: [{ engine: web({ app: { url, basicAuth: { username, password: previewPassword } } }) }],
+});
 ```
 
-- When no `secrets` entry has the name, the config load fails with
-  `INVALID_CONFIG`. A credential's password is not one: declare the value
-  under `secrets`.
-- e2e resolves the value when each test's context opens, so a provider runs
-  again every time. The value then joins the attempt's redaction. It goes to
-  the engine, not onto the page, so it brings none of a fill's screenshot
-  restrictions.
-- An `args` entry or `env` value of `app.command` takes strings and
-  placeholders only, so passing a `secrets.get()` reference there throws
-  `INVALID_CONFIG`. Read a value a string needs, such as an app's API key,
-  from `process.env` yourself.
+- An `args` entry or `env` value of `command` takes strings only, so passing
+  a `secrets.get()` reference there throws `INVALID_CONFIG`. Read a value a
+  string needs, such as an app's API key, from `process.env` yourself.
 
 ### cache
 
@@ -1862,7 +1850,7 @@ secret, and `CI` switches the defaults below.
 
 | Setting | Order |
 | --- | --- |
-| Base URL | the target's `app.url`, required at config load for `web()` (`INVALID_CONFIG` if missing); [`app.linkBase`](#linkbase) for `screen.navigate(path)` on a device without `app.url`; a pinned mobile, Electron, or desktop app launches without a URL before the first screen operation |
+| Base URL | the engine's `app.url`, required by `web()` (`INVALID_CONFIG` if missing); [`app.linkBase`](#linkbase) for `screen.navigate(path)` on a device; a pinned mobile, Electron, or desktop app launches without a URL before the first screen operation |
 | Built-in agent model | `agents.<name>.model`, then `MODEL_UNAVAILABLE` at `agent` acquisition |
 | Custom executor model | `agents.<name>.model`, or the model the executor brought; two different values is `INVALID_CONFIG` |
 | Model credential | the provider package's own variable or the key passed at construction, read by the provider on the first model call |
@@ -1940,7 +1928,7 @@ import { gateway } from 'ai';
 export default {
   tests: 'tests/**/*.e2e.js',
   agents: { default: { model: gateway('openai/gpt-6-luna-fast') } },
-  targets: [{ engine: web(), app: { url: 'http://localhost:3000' } }],
+  targets: [{ engine: web({ app: { url: 'http://localhost:3000' } }) }],
 };
 ```
 
@@ -2065,7 +2053,10 @@ export interface E2EConfig<Services = Readonly<Record<string, unknown>>> {
 export interface Target<Services = Readonly<Record<string, unknown>>> {
   name?: string;
   engine: Engine;
-  app?: TargetApp<Services>;
+  identity?: string;
+  environment?: 'test' | 'staging' | 'production';
+  command?: CommandConfig<Services>;
+  readyUrl?: string;
   trace?: RecordingMode;
   video?: RecordingMode;
   fullyParallel?: boolean;

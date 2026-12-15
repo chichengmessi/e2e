@@ -6,7 +6,7 @@ import { withTimeout, type EngineStepFactory } from '@e2e-dev/core/engine';
 import type { PlaywrightSurface } from '../../src/surface.ts';
 import type { PageResponse, WebRequest } from '../../src/browser.ts';
 import { urlResolver } from '../../src/page-members.ts';
-import { drive, appAt, openHandle, startWorker, type OpenedHandle, type Driver } from '../helpers/harness.ts';
+import { drive, openHandle, startWorker, type OpenedHandle, type Driver } from '../helpers/harness.ts';
 import type { WebWorker } from '../../src/worker.ts';
 
 /**
@@ -135,7 +135,7 @@ describe('context.waitForResponse and waitForRequest', () => {
 
   beforeAll(async () => {
     ({ server, url: origin } = await startBodyServer());
-    ({ worker } = await startWorker({}, { app: appAt(`${origin}/`) }));
+    ({ worker } = await startWorker({ app: { url: `${origin}/` } }));
   });
 
   beforeEach(async () => {

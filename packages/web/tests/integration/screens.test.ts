@@ -25,7 +25,7 @@ import { createScreen, locatorInternals, type ScreenContext } from '@e2e-dev/cor
 import { screenMembers } from '../../src/page-members.ts';
 import type { WebScreen } from '../../src/index.ts';
 import type { PlaywrightSurface } from '../../src/surface.ts';
-import { appAt, driverOf, call, startWorker, testStep, type Driver } from '../helpers/harness.ts';
+import { driverOf, call, startWorker, testStep, type Driver } from '../helpers/harness.ts';
 import type { WebWorker } from '../../src/worker.ts';
 
 const PAGES: Readonly<Record<string, string>> = {
@@ -105,7 +105,7 @@ describe('screens', () => {
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     projectRoot = mkdtempSync(path.join(tmpdir(), 'e2e-screens-'));
-    ({ worker } = await startWorker({}, { projectRoot, app: appAt(`${url}/`) }));
+    ({ worker } = await startWorker({ app: { url: `${url}/` } }, { projectRoot }));
   });
 
   afterAll(async () => {

@@ -14,11 +14,11 @@ import { existsSync } from 'node:fs';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, firefox, webkit, type Page } from 'playwright-core';
 import type { EngineCall, EngineEvent } from '@e2e-dev/core/engine';
-import { web, type BrowserName, type WebOptions } from '../../src/index.ts';
+import type { BrowserName, WebOptions } from '../../src/index.ts';
 import type { PlaywrightSurface } from '../../src/surface.ts';
 import { closeRemoteChrome, launchRemoteChrome, type RemoteChrome } from '../helpers/cdp-host.ts';
 import { startFixtureApp, type FixtureApp } from '../helpers/fixture-app.ts';
-import { appAt, call, driverOf, openHandle, startWorker, type Driver } from '../helpers/harness.ts';
+import { call, driverOf, openHandle, startWorker, type Driver } from '../helpers/harness.ts';
 
 type LogEvent = Extract<EngineEvent, { type: 'console' | 'pageError' }>;
 
@@ -78,7 +78,7 @@ describe('console messages and uncaught errors', () => {
 
   /** Starts a worker of `web(options)`, opens a handle that keeps what it reports in `events`, and gets its screen. */
   async function start(options: WebOptions = {}): Promise<PlaywrightSurface> {
-    const { worker } = await startWorker(web(options), { app: appAt(app.url) });
+    const { worker } = await startWorker({ app: { url: app.url }, ...options });
     const opened = await openHandle(worker);
     handle = opened.handle;
     events = opened.events;
@@ -442,7 +442,7 @@ describe.each(extraBrowsers)('console messages and uncaught errors in $name', ({
   beforeAll(async () => {
     if (!installed) return;
     app = await startFixtureApp();
-    const { worker } = await startWorker(web({ browser: name }), { app: appAt(app.url) });
+    const { worker } = await startWorker({ app: { url: app.url }, browser: name });
     ({ handle, events } = await openHandle(worker));
     screen = driverOf(handle, [], TIMEOUTS).shown;
   });

@@ -12,12 +12,11 @@ import {
   defineEngine,
   rejectUnknownKeys,
   type Engine,
-  type EngineAppDeclaration,
-  type EngineValidateOptions,
 } from '@e2e-dev/core/engine';
+import { browserApp, type BrowserApp } from '@e2e-dev/dom';
 import { createRequire } from 'node:module';
 import type { WebExtension } from './fixtures.ts';
-import { contextSettings, isPlainObject, persistentMode, validateContextOptions, validatePixelSize, type WebLaunchOptions, type WebOptions } from './options.ts';
+import { contextSettings, isPlainObject, persistentMode, validateContextOptions, validatePixelSize, type WebAppOptions, type WebLaunchOptions, type WebOptions } from './options.ts';
 import { asBrowserProvider, type BrowserProvider, type WebResource } from './provider.ts';
 import { PLAYWRIGHT_SURFACE, PlaywrightSurface } from './surface.ts';
 import { validateInitScripts } from './init-scripts.ts';
@@ -31,8 +30,8 @@ import { doctorWeb, prepareWeb, WebWorker, webSettings } from './worker.ts';
 /** App fields only a device target reads. */
 const NATIVE_APP_KEYS = ['bundleId', 'appPath', 'launchArguments', 'linkBase'] as const;
 
-/** Every app field a web() target reads: core's own, and the permissions its contexts are granted. */
-const WEB_APP_KEYS = ['url', 'basicAuth', 'identity', 'environment', 'permissions'] as const;
+/** The destination and permissions of a browser context. */
+const WEB_APP_KEYS = ['url', 'basicAuth', 'permissions'] as const;
 
 /**
  * The live browser objects behind a `web()` context, for code that drives
@@ -94,7 +93,7 @@ export function web(options: WebOptions = {}): WebEngine {
   if ('basicAuth' in options) {
     throw new ConfigurationError(
       'INVALID_CONFIG',
-      "web({ basicAuth }) moved to the target's app: app: { url, basicAuth: { username, password } }",
+      "use web({ app: { url, basicAuth: { username, password } } })",
     );
   }
   rejectUnknownKeys('web()', options, WEB_OPTION_KEYS);
@@ -126,14 +125,12 @@ export function web(options: WebOptions = {}): WebEngine {
   // A per-attempt lease rides the same persistent context as `reconnectEndpoint`, with the same limits.
   const mode = persistentMode(settings);
   validateContextOptions(settings);
+  const app = validateApp(options, mode);
   return defineEngine<WebResource, 'web', WebExtension, WebLaunchOptions>({
     name: 'web',
     version: ownVersion(),
     platform: 'web',
-    validate: (app, validateOptions) => {
-      contextSettings(settings, validateOptions.overrides);
-      validateApp(app, validateOptions, options, mode);
-    },
+    validateOverrides: (overrides) => { contextSettings(settings, overrides); },
     replayProfile: (overrides) => {
       const { viewport, locale, timezoneId } = contextSettings(settings, overrides);
       const defaultSize = viewport?.width === DEFAULT_VIEWPORT.width && viewport.height === DEFAULT_VIEWPORT.height;
@@ -142,12 +139,13 @@ export function web(options: WebOptions = {}): WebEngine {
     },
     provision: (prepareOptions) => prepareWeb(settings, prepareOptions),
     doctor: (doctorOptions) => doctorWeb(settings, doctorOptions),
-    start: (startOptions) => WebWorker.start(settings, startOptions),
+    start: (startOptions) => WebWorker.start(settings, startOptions, app),
   });
 }
 
 /** Every option `web()` takes, kept equal to `WebOptions` by the compiler. */
 const WEB_OPTION_KEYS: readonly string[] = Object.keys({
+  app: true,
   browser: true,
   dedicatedProcess: true,
   chromiumSandbox: true,
@@ -359,24 +357,36 @@ function validateChromiumSandbox(chromiumSandbox: unknown): void {
  * `persistent` names the persistent context the options ride, which takes
  * no credentials: they are set when a context is created.
  */
-function validateApp(app: EngineAppDeclaration, { fileApp }: EngineValidateOptions, options: WebOptions, persistent: string | undefined): void {
+function validateApp(options: WebOptions, persistent: string | undefined): BrowserApp & WebAppOptions {
+  const { app } = options;
+  if (!isRecord(app)) throw new ConfigurationError('INVALID_CONFIG', 'web() needs app.url');
   for (const key of NATIVE_APP_KEYS) {
     if (app[key] !== undefined) {
       throw new ConfigurationError('INVALID_CONFIG', `declares app.${key}, which describes an installed device app; a web() target opens app.url`);
     }
   }
   rejectUnknownKeys('app', app, WEB_APP_KEYS);
-  if (app.url === undefined) {
-    throw new ConfigurationError('INVALID_CONFIG', "needs app.url: web() opens the app at a URL, such as app: { url: 'http://localhost:3000' }");
+  const parsed = browserApp(app.url);
+  if (parsed.file) validateFileApp(options);
+  const { basicAuth } = app;
+  if (basicAuth !== undefined) {
+    if (!isRecord(basicAuth)) throw new ConfigurationError('INVALID_CONFIG', 'app.basicAuth must contain a username and password');
+    rejectUnknownKeys('app.basicAuth', basicAuth, ['username', 'password']);
+    const { username, password } = basicAuth;
+    if (typeof username !== 'string' || username.trim() === '' || username.includes(':')) {
+      throw new ConfigurationError('INVALID_CONFIG', 'app.basicAuth.username must be a non-empty string without a colon');
+    }
+    if (typeof password !== 'string' || password === '') throw new ConfigurationError('INVALID_CONFIG', 'app.basicAuth.password must be a non-empty string');
+    if (parsed.file) throw new ConfigurationError('INVALID_CONFIG', 'app.basicAuth requires an HTTP origin');
   }
-  if (fileApp === true) validateFileApp(options);
   if (options.credentialOrigins !== undefined && options.headers === undefined && app.basicAuth === undefined) {
     throw new ConfigurationError('INVALID_CONFIG', "web({ credentialOrigins }) requires web({ headers }) or the app's basicAuth: it lists more origins that receive them");
   }
   if (persistent !== undefined && app.basicAuth !== undefined) {
     throw new ConfigurationError('INVALID_CONFIG', `${persistent} uses a persistent context; app.basicAuth requires a newly created context`);
   }
-  validatePermissions(typeof options.browser === 'string' ? options.browser : 'chromium', app['permissions']);
+  validatePermissions(typeof options.browser === 'string' ? options.browser : 'chromium', app.permissions);
+  return { ...parsed, url: app.url, basicAuth: basicAuth && { ...basicAuth }, permissions: structuredClone(app.permissions) };
 }
 
 /**

@@ -21,7 +21,7 @@ import { renderMarkdownReport } from '../../src/report/markdown.ts';
 import type { ListedPair, ListOptions } from '../../src/run/runner.ts';
 import type { RunEvent } from '../../src/run/events.ts';
 import type { E2EConfig, TestFilter, TestFilterCandidate, TestFilterContext } from '../../src/run-types.ts';
-import { createFakeEngine, FAKE_APP } from '../helpers/fake-engine.ts';
+import { createFakeEngine } from '../helpers/fake-engine.ts';
 import { freePort } from '../helpers/free-port.ts';
 import { commitFiles, initRepo, runGit } from '../helpers/git-repo.ts';
 import { assertValidReport } from '../helpers/report-schema.ts';
@@ -70,7 +70,7 @@ function listExisting(project: FixtureProject, options: Omit<Partial<ListOptions
     env: LOCAL_ENV,
     changedSince: 'main',
     ...options,
-    config: { targets: [{ name: 'fake', engine: createFakeEngine().engine, app: FAKE_APP }], ...options.config },
+    config: { targets: [{ name: 'fake', engine: createFakeEngine().engine }], ...options.config },
   });
 }
 
@@ -139,8 +139,9 @@ function recording(filter: TestFilter) {
  * leaves a file behind.
  */
 async function markedTarget(dir: string): Promise<Target> {
-  const fake = createFakeEngine({ storage: true }).engine;
   const port = await freePort();
+  const url = `http://127.0.0.1:${port}`;
+  const fake = createFakeEngine({ storage: true, app: { url } }).engine;
   return {
     name: 'fake',
     engine: {
@@ -150,7 +151,8 @@ async function markedTarget(dir: string): Promise<Target> {
         return {};
       },
     },
-    app: { url: `http://127.0.0.1:${port}`, command: { executable: process.execPath, args: ['server.cjs', String(port)] } },
+    readyUrl: url,
+    command: { executable: process.execPath, args: ['server.cjs', String(port)] },
   };
 }
 
@@ -188,11 +190,11 @@ function cliConfig(filters: string): string {
   return `import { appendFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { E2EConfig } from 'e2e';
-import { createFakeEngine, FAKE_APP } from '../../helpers/fake-engine.ts';
+import { createFakeEngine } from '../../helpers/fake-engine.ts';
 
 export default {
   tests: 'tests/**/*.e2e.ts',
-  targets: [{ name: 'fake', engine: createFakeEngine({ storage: true }).engine, app: FAKE_APP }],
+  targets: [{ name: 'fake', engine: createFakeEngine({ storage: true }).engine }],
   workers: 1,
   cache: 'off',
   filters: ${filters},
@@ -274,7 +276,7 @@ describe('test filters on a run', () => {
   it('calls no filter without changedSince through the public e2e/runner run(), and applies them with it', async () => {
     const project = fixture(THREE_TESTS);
     const { filter, calls } = recording(keepOnly('areas', ['alpha']));
-    const config = { targets: [{ name: 'fake', engine: createFakeEngine({ storage: true }).engine, app: FAKE_APP }], filters: [filter] } satisfies E2EConfig;
+    const config = { targets: [{ name: 'fake', engine: createFakeEngine({ storage: true }).engine }], filters: [filter] } satisfies E2EConfig;
 
     const unfiltered = await publicRunner.run({ cwd: project.dir, config });
     expect(unfiltered.exitCode).toBe(0);
@@ -341,7 +343,6 @@ describe('test filters on a run', () => {
           throw new Error('no simulator');
         },
       },
-      app: FAKE_APP,
     };
     const finished: string[] = [];
     const outcome = await runExisting(project, {

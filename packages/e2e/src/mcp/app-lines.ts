@@ -1,6 +1,6 @@
 /**
- * The app half of `open_session`'s summary: where the app is, the port the
- * session assigned, and the services and process it started, so an agent
+ * The app half of `open_session`'s summary: where the app is, and the
+ * services and process the session started, so an agent
  * doesn't need to read the config to learn what's listening. Nothing that
  * may carry a secret is printed: `args` are left out, `env` and `inheritEnv`
  * are named without values, and the readiness URL loses userinfo and query.
@@ -21,21 +21,20 @@ import type { CommandConfig } from '../types/project.ts';
  */
 export function appLines(
   target: ResolvedTarget,
-  session: Pick<TargetSession, 'app' | 'verbs'>,
+  session: Pick<TargetSession, 'app' | 'baseUrl'>,
   ranTest: boolean,
   services: readonly string[],
   opened: readonly string[] = [],
   openedApp = false,
 ): string[] {
-  const { app } = target;
+  const { command, readyUrl } = target;
+  const base = session.baseUrl;
   const lines: string[] = [];
 
-  if (app.base !== undefined) {
-    const assigned = app.portRequest?.port;
-
-    lines.push(`App: ${app.base.href}${assigned === undefined ? '' : ` (port ${assigned}, assigned for the declared port 0)`}.`);
-  } else if (openedApp || (ranTest && (app.appIdentity !== undefined || (session.app.hasOpen && !session.verbs.has('navigate'))))) {
-    const pinned = app.appIdentity ?? `the app engine ${target.engine.name} launches`;
+  if (base !== undefined) {
+    lines.push(`App: ${base.href}.`);
+  } else if (openedApp || (ranTest && session.app.hasOpen)) {
+    const pinned = `the app engine ${target.engine.name} launches`;
 
     lines.push(ranTest ? `App: ${pinned}.` : `App: ${pinned}${howOpened(opened)}`);
   }
@@ -44,12 +43,12 @@ export function appLines(
     lines.push(`Services: ${services.join(', ')}. Every session open on this config file shares them.`);
   }
 
-  if (app.command !== undefined && app.readyUrl !== undefined) {
+  if (command !== undefined && readyUrl !== undefined) {
     const outside = services.length > 0 ? '' : '; a database or other service the app uses runs outside e2e';
 
-    lines.push(`Process: ${describeCommand(app.command, app.readyUrl)} e2e starts no other app process for this session${outside}.`);
-  } else if (app.base !== undefined) {
-    lines.push('Process: none; the target declares no app.command, so the app runs outside e2e.');
+    lines.push(`Process: ${describeCommand(command, readyUrl)} e2e starts no other app process for this session${outside}.`);
+  } else if (base !== undefined) {
+    lines.push('Process: none; the target declares no command, so the app runs outside e2e.');
   }
 
   return lines;
@@ -76,5 +75,5 @@ function describeCommand(command: CommandConfig, readyUrl: string): string {
   if (command.inheritEnv !== undefined && command.inheritEnv.length > 0) facts.push(`inherits ${command.inheritEnv.join(', ')}`);
   if (command.cwd !== undefined) facts.push(`cwd ${command.cwd}`);
   if (command.log !== undefined) facts.push(`log ${command.log}`);
-  return `app.command ${JSON.stringify(command.executable)} (${facts.join('; ')}).`;
+  return `command ${JSON.stringify(command.executable)} (${facts.join('; ')}).`;
 }

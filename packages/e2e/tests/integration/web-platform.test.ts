@@ -681,7 +681,7 @@ test('resize', async ({ app, context, screen }) => {
     }, {
       appUrl: app.url,
       configSource: `import { web } from '@e2e-dev/web';
-export default { targets: [{ name: 'scaled', engine: web({ deviceScaleFactor: 2 }), app: { url: process.env.APP_URL } }] };`,
+export default { targets: [{ name: 'scaled', engine: web({ deviceScaleFactor: 2, app: { url: process.env.APP_URL } }) }] };`,
     });
     try {
       const result = resultByTitle(scaled.outcome, 'resize');

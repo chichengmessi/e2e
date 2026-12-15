@@ -220,7 +220,7 @@ export class ObservationFeed {
       text: observation.text,
       truncated: observation.truncated,
       ...(observation.keyboardVisible === undefined ? {} : { keyboardVisible: observation.keyboardVisible }),
-      ...(options.tree === true ? { tree: projectTree(observation.tree, this.runtime.app.base?.origin) } : {}),
+      ...(options.tree === true ? { tree: projectTree(observation.tree, this.runtime.engine.session.baseUrl?.origin) } : {}),
       ...pixels,
     };
   }
@@ -438,7 +438,7 @@ export class ObservationFeed {
       guard: (cause) => this.accounting.checkpoint(cause),
       signal: this.runtime.engine.signal,
     });
-    checkObservedLocation(raw.location, this.runtime.app.base);
+    checkObservedLocation(raw.location, this.runtime.engine.session.baseUrl, raw.withheld);
     if (raw.kind === 'pixels') {
       this.semanticHistory = false;
       this.newest = undefined;
@@ -449,7 +449,7 @@ export class ObservationFeed {
       redactCut: this.runtime.redactCut,
       maxBytes: this.byteBudget(pixels || raw.kind === 'pixels'),
       pixelsAllowed: this.options.pixelsAllowed,
-      appOrigin: this.runtime.app.base?.origin,
+      appOrigin: this.runtime.engine.session.baseUrl?.origin,
     });
     return prepared;
   }

@@ -36,11 +36,9 @@ export default {
   targets: [
     {
       name: 'web',
-      engine: web(),
-      app: {
-        url: 'http://127.0.0.1:4279',
-        command: { executable: 'node', args: ['app/server.mjs'], env: { PORT: '4279' } },
-      },
+      engine: web({ app: { url: 'http://127.0.0.1:4279' } }),
+      command: { executable: 'node', args: ['app/server.mjs'], env: { PORT: '4279' } },
+      readyUrl: 'http://127.0.0.1:4279',
     },
   ],
   agents: { default: { executor: scrollToRow } },

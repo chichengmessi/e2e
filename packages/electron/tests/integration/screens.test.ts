@@ -75,9 +75,9 @@ function role(value: string): LocatorExpression {
 
 async function launchApp(): Promise<Running> {
   const directory = appDirectory();
-  const engine = electron({ executablePath: electronBinary() });
+  const engine = electron({ executablePath: electronBinary(), app: { appPath: '.' } });
   const traced: EngineSnapshot[] = [];
-  const worker = await engine.start!({ app: { declared: { appPath: '.' } }, projectRoot: directory, headed: false, signal, onEvent: () => undefined });
+  const worker = await engine.start!({ projectRoot: directory, headed: false, signal, onEvent: () => undefined });
   disposables.push(() => worker.dispose({ signal }));
   const handle = await worker.launch({ signal, traced: true, onEvent: (event) => void (event.type === 'snapshot' && traced.push(event.snapshot)) });
   await handle.openApp!({ restart: true }, { ...callOf(), timeoutMs: 20_000 });

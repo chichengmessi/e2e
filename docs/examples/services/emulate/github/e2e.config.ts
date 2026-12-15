@@ -8,19 +8,17 @@ export default defineConfig({
   targets: [
     {
       name: 'web',
-      engine: web(),
-      app: {
-        url: 'http://127.0.0.1:0',
-        command: {
-          executable: 'node',
-          args: ['app/server.mjs'],
-          env: ({ services }) => ({
-            PORT: '{port}',
-            GITHUB_TOKEN: services.github.token,
-            GITHUB_API_URL: services.github.url,
-          }),
-        },
+      engine: web({ app: { url: 'http://127.0.0.1:3000' } }),
+      command: {
+        executable: 'node',
+        args: ['app/server.mjs'],
+        env: ({ services }) => ({
+          PORT: '3000',
+          GITHUB_TOKEN: services.github.token,
+          GITHUB_API_URL: services.github.url,
+        }),
       },
+      readyUrl: 'http://127.0.0.1:3000',
     },
   ],
 });

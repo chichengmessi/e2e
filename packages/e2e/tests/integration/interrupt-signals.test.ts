@@ -97,13 +97,14 @@ if (process.argv[2] === 'child') {
 setInterval(() => {}, 1000);
 `;
 
-const STUCK_APP_COMMAND = `app: { url: 'http://127.0.0.1:1/', command: {
+const STUCK_APP_COMMAND = `command: {
     executable: process.execPath,
     args: ['service.cjs'],
     env: { SIGNAL_LOG: process.env.SIGNAL_LOG! },
     startupTimeout: 600_000,
     shutdownTimeout: 600_000,
-  } },`;
+  },
+  readyUrl: 'http://127.0.0.1:1/',`;
 
 /** A body that never calls the harness: only the interrupt race can end it. */
 const SLEEPING_TEST = `import { appendFileSync } from 'node:fs';
@@ -153,7 +154,7 @@ import { web } from '@e2e-dev/web';
 
 export default {
   tests: 'tests/**/*.e2e.ts',
-  targets: [{ name: 'web', engine: web(), app: { url: ${JSON.stringify(appUrl)} } }],
+  targets: [{ name: 'web', engine: web({ app: { url: ${JSON.stringify(appUrl)} } }) }],
   timeout: 60_000,
   cleanupTimeout: ${CLEANUP_TIMEOUT_MS},
   workers: 1,
@@ -337,11 +338,12 @@ test('sleeps until interrupted', async () => {
       const port = await freePort();
       await withRunningCli({
         files: {
-          'e2e.config.ts': config(`app: { url: 'http://127.0.0.1:${port}', command: {
+          'e2e.config.ts': config(`command: {
     executable: process.execPath,
     args: ['service.cjs', '${port}'],
     env: { SIGNAL_LOG: process.env.SIGNAL_LOG! },
-  } },`, undefined, `
+  },
+  readyUrl: 'http://127.0.0.1:${port}',`, undefined, `
       const { existsSync, writeFileSync } = await import('node:fs');
       writeFileSync('exit-now', 'requested');
       log('close.waiting');

@@ -10,7 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { surfaceOf, type WebEngine, type WebMedia, type WebOptions } from '../../src/index.ts';
 import type { PlaywrightSurface } from '../../src/surface.ts';
 import { startFixtureApp, type FixtureApp } from '../helpers/fixture-app.ts';
-import { appAt, driverOf, call, openHandle, startWorker, type OpenedHandle, type Driver } from '../helpers/harness.ts';
+import { driverOf, call, openHandle, startWorker, type OpenedHandle, type Driver } from '../helpers/harness.ts';
 import type { WebWorker } from '../../src/worker.ts';
 
 const operation = () => call({ timeoutMs: 30_000 });
@@ -48,7 +48,7 @@ describe('media emulation', () => {
 
   /** Starts one worker of `web(options)` and opens a handle, with no page open yet. */
   async function boot(options: WebOptions): Promise<Booted> {
-    const { engine, worker } = await startWorker(options, { app: appAt(`${app.url}/`) });
+    const { engine, worker } = await startWorker({ app: { url: `${app.url}/` }, ...options });
     const opened = await openHandle(worker);
     return { engine, worker, opened, handle: opened.handle };
   }

@@ -18,7 +18,7 @@ import type { WebResource } from '../../src/provider.ts';
 import type { PlaywrightSurface } from '../../src/surface.ts';
 import { closeRemoteChrome, launchRemoteChrome, type RemoteChrome } from '../helpers/cdp-host.ts';
 import { startFixtureApp, type FixtureApp } from '../helpers/fixture-app.ts';
-import { appAt, driverOf, call, openHandle, startWorker } from '../helpers/harness.ts';
+import { driverOf, call, openHandle, startWorker } from '../helpers/harness.ts';
 import type { WebWorker } from '../../src/worker.ts';
 
 const cleanup = () => ({ signal: AbortSignal.timeout(10_000) });
@@ -49,13 +49,12 @@ describe.each<BrowserProviderScope>(['worker', 'attempt'])('downloads through a 
 
   /** Prepares `provider` as core does for one worker, starts that worker, and opens a context on `url`. */
   async function open(provider: BrowserProvider, url: string): Promise<{ handle: PlaywrightSurface; events: EngineEvent[] }> {
-    const engine = web({ browser: provider });
-    const appUnderTest = appAt(app.url);
+    const engine = web({ browser: provider, app: { url: app.url } });
     prepared = await engine.provision!({
-      runId: 'run-downloads', targetName: 'web', app: appUnderTest, projectRoot: process.cwd(),
+      runId: 'run-downloads', targetName: 'web', projectRoot: process.cwd(),
       headed: false, demand: 1, signal: new AbortController().signal, onEvent: () => undefined,
     });
-    ({ worker } = await startWorker(engine, { app: appUnderTest, ...(prepared.resources?.[0] === undefined ? {} : { resource: prepared.resources[0] }) }));
+    ({ worker } = await startWorker(engine, prepared.resources?.[0] === undefined ? {} : { resource: prepared.resources[0] }));
     const { handle, events } = await openHandle(worker);
     await handle.navigate({ url }, call({ timeoutMs: 15_000 }));
     return { handle, events };

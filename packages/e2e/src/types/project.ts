@@ -1,7 +1,7 @@
 import type { Engine } from '@e2e-dev/core/engine';
 import type {
   AgentsConfig, ArtifactsConfig, CacheConfig, CacheMode, CredentialConfig, PassOptions,
-  ScreenshotOptions, SecretsConfig, AppConfig,
+  ScreenshotOptions, SecretsConfig,
 } from '@e2e-dev/core/lib/types';
 
 /**
@@ -23,12 +23,12 @@ type CommandEnvFunction<Services> = {
 export interface CommandConfig<Services = Readonly<Record<string, unknown>>> {
   /** Resolved with `PATH`; never shell-interpreted. */
   executable: string;
-  /** Passed verbatim; `{port}` expands to the app's port. */
+  /** Passed verbatim. */
   args?: readonly string[];
   /** Working directory, resolved from the project root. */
   cwd?: string;
   /**
-   * Added to the inherited set, with `{port}` expanded in values. An `env`
+   * Added to the inherited set. An `env`
    * function is called after services start and before any app commands start.
    * The call happens one time per run in `e2e run` and `e2e explore`, and one
    * time per session in `e2e mcp`. The function
@@ -54,36 +54,9 @@ export interface CommandConfig<Services = Readonly<Record<string, unknown>>> {
   /**
    * When the readiness URL already answers before the command starts, use that
    * process instead of spawning: nothing is started and nothing is stopped.
-   * Off by default; CI ignores it and always starts the command. A URL on a
-   * free port (port 0) can never already answer, so the two together are
-   * `INVALID_CONFIG`.
+   * Off by default; CI ignores it and always starts the command.
    */
   reuseExisting?: boolean;
-}
-
-/** A test target can label the app and start its server with the project's services. */
-export interface TargetApp<Services = Readonly<Record<string, unknown>>> extends AppConfig {
-  /**
-   * Labels the target in the report and joins the cache and session identity
-   * digest; never gates a run. Defaults to `test` for loopback, `.localhost`,
-   * and `.test` hosts and for an app without a URL, `production` otherwise.
-   */
-  environment?: 'test' | 'staging' | 'production' | undefined;
-  /**
-   * Process the runner starts before the first test and stops at the end of
-   * the run (a dev server, Metro for a debug build). Structured, never
-   * shell-interpreted; the child inherits only `PATH`, `HOME`, the
-   * temp-directory variables, `command.inheritEnv`, and `command.env`.
-   * `{port}` in it is the port of `url`, fixed or free. Targets declaring the
-   * same command share one process, probed at the first declaring target's
-   * `readyUrl`. A release build has no command.
-   */
-  command?: CommandConfig<Services> | undefined;
-  /**
-   * URL polled until `command` is ready (a 200-499 status); defaults to
-   * `url`, and is required without one. `{port}` in it is the port of `url`.
-   */
-  readyUrl?: string | undefined;
 }
 
 /**
@@ -116,9 +89,9 @@ export interface ExpectConfig {
 /**
  * One target: a named surface on the platform its engine drives.
  * What the target can do is what the handle its engine opens declares.
- * The app under test is the target's `app`; the engine only drives it.
- * `Services` is the type of `services` passed to an `app.command.env`
- * function.
+ * The engine factory takes the app under test, such as
+ * `web({ app: { url } })`. `Services` is the type of `services` passed to a
+ * `command.env` function.
  */
 export interface Target<Services = Readonly<Record<string, unknown>>> {
   /**
@@ -131,8 +104,28 @@ export interface Target<Services = Readonly<Record<string, unknown>>> {
   name?: string;
   /** The engine driving the surface: `web(...)`, `mobile(...)`, or any `Engine`. Its `platform` is the target's. */
   engine: Engine;
-  /** The app under test: what it is, where it is served, and the command that starts it. */
-  app?: TargetApp<Services>;
+  /**
+   * Stable identity of the app under test, keying replay cache and saved
+   * session entries. Defaults to the origin and base path of the URL the
+   * engine opens, so an ephemeral per-deploy origin (a PR preview)
+   * cold-starts every entry; an explicit identity keys them by what the app
+   * is instead. An engine without a URL needs one to keep two apps apart.
+   * Never share one identity across different apps.
+   */
+  identity?: string;
+  /** Labels the target in the report and joins the cache and session identity digest; never gates a run. Default `test`. */
+  environment?: 'test' | 'staging' | 'production';
+  /**
+   * Process the runner starts before the first test and stops at the end of
+   * the run (a dev server, Metro for a debug build). Structured, never
+   * shell-interpreted; the child inherits only `PATH`, `HOME`, the
+   * temp-directory variables, `command.inheritEnv`, and `command.env`.
+   * Targets declaring the same command share one process, probed at the
+   * first declaring target's `readyUrl`. Requires `readyUrl`.
+   */
+  command?: CommandConfig<Services>;
+  /** The http(s) URL polled until `command` is ready (a 200-499 status); required with `command`. */
+  readyUrl?: string;
   /**
    * Which attempts on this target keep a trace, in place of the config's
    * `trace`; `--trace` and a test's own `trace` win over it.

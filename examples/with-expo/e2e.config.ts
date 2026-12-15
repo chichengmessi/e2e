@@ -19,15 +19,13 @@ export default {
   },
   // Pick one with --target or the test:e2e:ios, test:e2e:android, and test:e2e:web scripts.
   targets: [
-    { name: 'ios', engine: mobile({ platform: 'ios' }), app },
-    { name: 'android', engine: mobile({ platform: 'android' }), app },
+    { name: 'ios', engine: mobile({ platform: 'ios', app }) },
+    { name: 'android', engine: mobile({ platform: 'android', app }) },
     {
       name: 'web',
-      engine: web(),
-      app: {
-        url: 'http://localhost:8081',
-        command: { executable: 'npm', args: ['run', 'web'], reuseExisting: true },
-      },
+      engine: web({ app: { url: 'http://localhost:8081' } }),
+      command: { executable: 'npm', args: ['run', 'web'], reuseExisting: true },
+      readyUrl: 'http://localhost:8081',
     },
   ],
   workers: 1,

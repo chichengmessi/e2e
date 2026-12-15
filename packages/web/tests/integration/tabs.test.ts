@@ -15,7 +15,7 @@ import type { EngineSnapshot, LocatorExpression, SemanticNode } from '@e2e-dev/c
 import { createHandleSession } from '@e2e-dev/core/lib/engine/session';
 import type { PlaywrightSurface } from '../../src/surface.ts';
 import type { WebEngine } from '../../src/engine.ts';
-import { appAt, driverOf, call, focusOpened, openHandle, startWorker, type Driver } from '../helpers/harness.ts';
+import { driverOf, call, focusOpened, openHandle, startWorker, type Driver } from '../helpers/harness.ts';
 import type { WebWorker } from '../../src/worker.ts';
 
 const PAGES: Readonly<Record<string, string>> = {
@@ -91,7 +91,7 @@ describe('tabs', () => {
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     projectRoot = mkdtempSync(path.join(tmpdir(), 'e2e-tabs-'));
-    ({ engine, worker } = await startWorker({}, { projectRoot, app: appAt(`${url}/`) }));
+    ({ engine, worker } = await startWorker({ app: { url: `${url}/` } }, { projectRoot }));
   });
 
   afterAll(async () => {

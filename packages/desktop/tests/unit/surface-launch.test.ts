@@ -256,7 +256,7 @@ describe('DesktopSurface: launching', () => {
     // The next host's app is healthy: it launches and lists as it should.
     fake.lookupFails = false;
     fake.rescript({});
-    await surface.start({ projectRoot: process.cwd(), app: { declared: { bundleId: 'dev.e2e.spike.second' } }, env: {}, headed: false, signal, onEvent: () => undefined });
+    await surface.start({ projectRoot: process.cwd(), app: { bundleId: 'dev.e2e.spike.second' }, env: {}, headed: false, signal, onEvent: () => undefined });
     await surface.openApp(operation(), true);
     expect(last(fake, 'launch')).toMatchObject({ bundleId: 'dev.e2e.spike.second' });
   });

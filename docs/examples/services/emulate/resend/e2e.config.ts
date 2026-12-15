@@ -8,19 +8,17 @@ export default defineConfig({
   targets: [
     {
       name: 'web',
-      engine: web(),
-      app: {
-        url: 'http://127.0.0.1:0',
-        command: {
-          executable: 'node',
-          args: ['app/server.mjs'],
-          env: ({ services }) => ({
-            PORT: '{port}',
-            RESEND_API_KEY: 're_test',
-            RESEND_BASE_URL: services.resend.url,
-          }),
-        },
+      engine: web({ app: { url: 'http://127.0.0.1:3000' } }),
+      command: {
+        executable: 'node',
+        args: ['app/server.mjs'],
+        env: ({ services }) => ({
+          PORT: '3000',
+          RESEND_API_KEY: 're_test',
+          RESEND_BASE_URL: services.resend.url,
+        }),
       },
+      readyUrl: 'http://127.0.0.1:3000',
     },
   ],
 });

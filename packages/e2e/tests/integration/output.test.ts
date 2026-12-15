@@ -343,7 +343,8 @@ test('${title}', async ({ screen }) => {
               {
                 name: 'fake',
                 engine: createFakeEngine({ artifacts: true }).engine,
-                app: { url: FAKE_APP_URL, readyUrl: 'http://127.0.0.1:1/', command: { executable: process.execPath, args, startupTimeout: 60_000 } },
+                readyUrl: 'http://127.0.0.1:1/',
+                command: { executable: process.execPath, args, startupTimeout: 60_000 },
               },
             ],
           });
