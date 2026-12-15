@@ -1,5 +1,17 @@
 # @e2e-dev/revyl
 
+## 0.0.5
+
+### Patch Changes
+
+- Bump agent-device, `@agent-device/revyl`, and `@agent-device/testmu` to 0.22.4. `@e2e-dev/e2b`, `@e2e-dev/limrun`, `@e2e-dev/revyl`, and `@e2e-dev/testmu` match their agent-device to the engine's, so they now need `@e2e-dev/mobile` 0.14.0 or newer, the first release that runs 0.22.4. ([#2907](https://github.com/e2e-inc/e2e/pull/2907))
+  
+  agent-device 0.22 no longer bundles the BrowserStack and Limrun providers. `@e2e-dev/browserstack` now depends on `@agent-device/browserstack` and `@e2e-dev/limrun` on `@agent-device/limrun`, at the engine's version, and each lease's daemon loads the plugin from a home of its own. `@e2e-dev/browserstack` now needs `@e2e-dev/mobile` 0.14.0 or newer.
+
+- Export `ProviderRecordContext`, `ProviderRecording`, `ProviderRecordingResult`, and `ProviderRecordingStopContext` from `@e2e-dev/web` and `@e2e-dev/mobile`, and move platform-specific recording and launch-argument helpers out of `@e2e-dev/core/engine`. ([#2990](https://github.com/e2e-inc/e2e/pull/2990))
+
+- Fix the Revyl client stalling when stripping trailing slashes from an `apiUrl` with a long run of slashes. ([#2716](https://github.com/e2e-inc/e2e/pull/2716))
+
 ## 0.0.4
 
 ### Patch Changes

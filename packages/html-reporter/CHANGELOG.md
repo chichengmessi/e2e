@@ -1,5 +1,15 @@
 # @e2e-dev/html-reporter
 
+## 0.0.5
+
+### Patch Changes
+
+- Identify steps from the `launch` fixture in the report's actor tooltip. ([#3098](https://github.com/e2e-inc/e2e/pull/3098))
+
+- Add machine-overload warnings (CPU, memory, event loop delay, container throttling) to terminal, markdown, and HTML reports, recorded as `run.systemLoad` in `report.json`. ([#2824](https://github.com/e2e-inc/e2e/pull/2824))
+
+- Fix the HTML report labeling steps failed by `cache.strict` as "live" instead of "not replayed". ([#2648](https://github.com/e2e-inc/e2e/pull/2648))
+
 ## 0.0.4
 
 ### Patch Changes

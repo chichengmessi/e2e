@@ -1,5 +1,11 @@
 # @e2e-dev/github
 
+## 0.4.8
+
+### Patch Changes
+
+- Skip posting or updating the pull request comment when a run finishes as `interrupted` (such as a cancelled GitHub Actions job), while still writing the job summary. ([#3102](https://github.com/e2e-inc/e2e/pull/3102))
+
 ## 0.4.7
 
 ### Patch Changes
