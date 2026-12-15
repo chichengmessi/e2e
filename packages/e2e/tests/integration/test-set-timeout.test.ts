@@ -175,6 +175,29 @@ test('runs with the worker fixture', async ({ kept }) => {});
     120_000,
   );
 
+  it('times out a body that returns after blocking past its deadline', async () => {
+    const file = `import { test } from 'e2e';
+
+test('blocks at the end', async () => {
+  test.setTimeout(100);
+  await Promise.resolve();
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 250);
+});
+`;
+    const { outcome, project } = await runProjectWithConfigFile(
+      { 'tests/block.e2e.ts': file },
+      { configSource: workerFakeConfigSource(1) },
+    );
+    try {
+      const result = resultByTitle(outcome, 'blocks at the end');
+      expect(result.status).toBe('timed-out');
+      expect(result.attempts[0]?.error).toMatchObject({ code: 'TEST_TIMEOUT' });
+      expect(outcome.exitCode).toBe(1);
+    } finally {
+      project.cleanup();
+    }
+  }, 30_000);
+
   it(
     'tells a worker\'s watchdog the new timeout, so a body that blocks its event loop is killed past that one',
     async () => {

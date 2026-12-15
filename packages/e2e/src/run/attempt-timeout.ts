@@ -140,6 +140,8 @@ export class AttemptTimeout {
       fail = reject;
       work.then(
         (value) => {
+          // Blocking work can finish past its deadline before the timer gets a turn.
+          if (this.stoppedMs === undefined && this.budget.clock.expired()) return timeOut();
           workSettled = true;
           resolve(value);
         },

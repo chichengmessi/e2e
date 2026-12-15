@@ -161,7 +161,8 @@ tests: ['tests/**/*.e2e.ts', '!tests/wip/**'], // default: 'tests/**/*.e2e.ts'
 
 #### `timeout`
 
-The deadline of one test attempt, in milliseconds.
+The deadline of one test attempt, in milliseconds. A test that blocks the event loop
+past its deadline times out even if it returns before the timer fires.
 
 ```ts
 timeout: 180_000, // default: 120000
