@@ -217,12 +217,18 @@ export class SessionHost {
   /** Closes every session, for a server that is shutting down; undefined when none was open. */
   async closeAll(reason: string): Promise<string | undefined> {
     this.shutdown.abort();
-    const summaries = await this.sessions.closeAll(reason, (live) => this.teardown(live, reason, 'server'));
-    // An open the shutdown cancelled leaves its cleanup in the pools, and the
-    // process must not exit before that cleanup stops what it started.
-    await this.apps.drained();
-    await this.services.drained();
-    return summaries.length === 0 ? undefined : summaries.join('\n');
+    try {
+      // One session that fails to close still leaves the others to close.
+      const summaries = await this.sessions.closeAll(reason, (live) => this.teardown(live, reason, 'server').catch((cause: unknown) =>
+        processSecrets.redact(`Session ${live.id} did not close cleanly (${reason}): ${errorMessage(cause)}`),
+      ));
+      return summaries.length === 0 ? undefined : summaries.join('\n');
+    } finally {
+      // An open the shutdown cancelled leaves its cleanup in the pools, and the
+      // process must not exit before that cleanup stops what it started.
+      await this.apps.drained();
+      await this.services.drained();
+    }
   }
 
   /** Detaches from the test or closes the standalone attempt. Returns a summary. */

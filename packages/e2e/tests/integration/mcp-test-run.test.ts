@@ -679,6 +679,35 @@ test('marks', async ({ screen }) => {
       expect(existsSync(path.join(project.dir, 'marked.txt'))).toBe(false);
     });
 
+    it("keeps another session's run_code polls off the test that has its turn", async () => {
+      const sessions = inProcessHost(project);
+      const shared = globalThis as unknown as { f1Held: () => void; f1Gate: Promise<void> };
+      let release = (): void => undefined;
+      const held = new Promise<void>((resolve) => {
+        shared.f1Held = resolve;
+      });
+      shared.f1Gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const holding = sessions.open({ test: 'tests/held.e2e.ts' });
+      await held;
+      const other = /^Session (\S+) open/.exec(await sessions.open({}))?.[1];
+      expect(other).toBeDefined();
+      // Polls past the end of the held test's body: on that test's budget it would stop there.
+      const code = "const started = Date.now(); await expect.poll(() => Date.now() - started > 1_500, { timeout: 10_000 }).toBe(true); return 'polled';";
+      const polled = sessions.call(other!, 'run_code', { code }, { signal: new AbortController().signal });
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      release();
+      const outcome = await holding;
+      expect(outcome).toMatch(/^Test "holds its turn" \(tests\/held\.e2e\.ts:\d+\) passed/);
+      expect(outcome).not.toContain('expect.poll');
+      const result = await polled;
+      const text = result.content.map((part) => (part.type === 'text' ? part.text : '')).join('\n');
+      expect(result.isError, text).not.toBe(true);
+      expect(text).toContain('Returned: "polled"');
+      await sessions.closeAll('done');
+    });
+
     it('collect and run their tests one at a time, and both pass', async () => {
       const sessions = inProcessHost(project);
       const opened = await Promise.all([sessions.open({ test: 'tests/slow-load.e2e.ts' }), sessions.open({ test: 'tests/quick-load.e2e.ts' })]);

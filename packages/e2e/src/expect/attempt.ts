@@ -1,5 +1,6 @@
 /** The running attempt, published for expectations that have no fixture to hang off. */
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { InfrastructureError, type TestError } from '@e2e-dev/core/lib/internal/errors';
 import { realmSlot } from '@e2e-dev/core/lib/internal/realm-slot';
 import type { AttemptBudget } from '@e2e-dev/core/lib/run/budget';
@@ -42,9 +43,32 @@ export interface PublishedAttempt {
  * runs one unit at a time), so a single slot names it unambiguously.
  * `publishAttempt` refuses a second live attempt rather than trusting that.
  * An `e2e mcp` session publishes only while the test it runs has its turn,
- * one at a time per process (`run/standalone-test.ts`).
+ * one at a time per process (`run/standalone-test.ts`); another session's
+ * code runs beside that turn, outside the attempt (`outsideAttempt`).
  */
 const slot = realmSlot<PublishedAttempt>('e2e.attempt.v1');
+
+/** Async work that belongs to no attempt, whichever one the process has published. Shared like `slot`, across package copies. */
+const outsideSlot = realmSlot<AsyncLocalStorage<true>>('e2e.attempt-outside.v1');
+
+/** The storage every copy of this package in the process reads. */
+function outside(): AsyncLocalStorage<true> {
+  const shared = outsideSlot.get(globalThis);
+  if (shared !== undefined) return shared;
+  const local = new AsyncLocalStorage<true>();
+  outsideSlot.set(globalThis, local);
+  return local;
+}
+
+/**
+ * Runs `run`, and all async work it starts, outside any published attempt:
+ * an `e2e mcp` session's `run_code` while another session's test has its
+ * turn. Its polls, `toPass`, and `expect.soft` then neither take that test's
+ * deadline and cancellation nor record their failures on it.
+ */
+export function outsideAttempt<T>(run: () => T): T {
+  return outside().run(true, run);
+}
 
 /** Names the attempt until `until` fires; a stale clear never removes a newer attempt. */
 export function publishAttempt(context: PublishedAttempt, until: AbortSignal): void {
@@ -68,5 +92,6 @@ export function publishAttempt(context: PublishedAttempt, until: AbortSignal): v
 
 /** The attempt a poll runs inside, or undefined in a standalone script. */
 export function currentAttempt(): PublishedAttempt | undefined {
+  if (outsideSlot.get(globalThis)?.getStore() === true) return undefined;
   return slot.get(globalThis);
 }

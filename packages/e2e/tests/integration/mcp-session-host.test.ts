@@ -247,6 +247,27 @@ describe('SessionHost', { timeout: 60_000 }, () => {
     expect(() => credentials.user('admin')).toThrow(/only available while the e2e runner is active/);
   });
 
+  it('closes every session at shutdown when one close fails, and waits for the others', async () => {
+    // The second session takes a while to close, so it is still closing when the first one fails.
+    const fakes = engines({}, { onClose: async () => void (await sleep(300)) });
+    let ends = 0;
+    const failing = host(fakes.next, {
+      maxSessions: 2,
+      onSessionEnd: () => {
+        ends += 1;
+        if (ends === 1) throw new Error('session end hook failed');
+      },
+    });
+    const first = sessionId(await failing.open({}));
+    const second = sessionId(await failing.open({}));
+    const summary = await failing.closeAll('server shutdown');
+    expect(summary).toContain(`Session ${first} did not close cleanly (server shutdown): session end hook failed`);
+    expect(summary).toContain(`Session ${second} closed (server shutdown)`);
+    expect(ends).toBe(2);
+    const each = expect.objectContaining({ closes: 1, disposes: 1 });
+    expect(fakes.made.map((fake) => fake.stats())).toEqual([each, each]);
+  });
+
   it('opens sessions side by side up to the limit, and a call names its session while several are open', async () => {
     const fakes = engines();
     const pair = host(fakes.next, { maxSessions: 2 });
