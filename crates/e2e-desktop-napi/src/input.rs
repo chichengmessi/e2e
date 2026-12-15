@@ -175,6 +175,12 @@ impl Combo {
         }
         Some((character.to_ascii_lowercase(), modifiers))
     }
+
+    /// Whether the combo is Copy or Cut, Command-C or Command-X with no other modifier, which an app answers by writing
+    /// the general pasteboard.
+    pub fn writes_clipboard(&self) -> bool {
+        matches!(self.menu_equivalent(), Some(('c' | 'x', 0)))
+    }
 }
 
 /// Whether a combo's key adds Shift: a capital letter does, so it types a capital, but not under Command, Control, or
@@ -523,6 +529,19 @@ mod tests {
         assert_eq!(parse_combo("shift+1").unwrap().key.base, Some('1'));
         assert_eq!(parse_combo("space").unwrap().key.base, Some(' '));
         assert_eq!(parse_combo("cmd+left").unwrap().key.base, None);
+    }
+
+    #[test]
+    fn tells_copy_and_cut_from_other_shortcuts() {
+        // Built by hand, as above: parsing a Command combo reads this Mac's keyboard layout.
+        let combo = |base: char, flags: CGEventFlags| Combo { key: Key { code: 0, character: Some(base), base: Some(base) }, flags };
+        let cmd = CGEventFlags::CGEventFlagCommand;
+        assert!(combo('c', cmd).writes_clipboard());
+        assert!(combo('x', cmd).writes_clipboard());
+        assert!(!combo('v', cmd).writes_clipboard());
+        // Copy Style and a Control-C are other commands.
+        assert!(!combo('c', cmd | CGEventFlags::CGEventFlagAlternate).writes_clipboard());
+        assert!(!combo('c', CGEventFlags::CGEventFlagControl).writes_clipboard());
     }
 
     #[test]

@@ -11,6 +11,7 @@ import { isKeyModifier, KEY_MODIFIERS, type KeyModifier } from '../engine/contra
 import type { ScrollDirection } from '../types.ts';
 import { VIEWPORT_LIMITS } from '../internal/geometry.ts';
 import { readBoundedText, readRecordedModel } from './trace-fields.ts';
+import { readToolInputJson } from './tool-call.ts';
 import {
   DESCRIPTOR_FIELDS,
   each,
@@ -50,18 +51,15 @@ const isScrollDirection = oneOf(['up', 'down', 'left', 'right'] as const satisfi
 
 const isTraceAnchorState = oneOf(TRACE_ANCHOR_STATES);
 
-const isDerivedReason = oneOf(['pixels', 'whole-node', 'minted-token', 'tool-output', 'date'] as const satisfies readonly DerivedReason[]);
+const isDerivedReason = oneOf(['pixels', 'whole-node', 'minted-token', 'date'] as const satisfies readonly DerivedReason[]);
 
 /** A stored `keyedBy`, or undefined for anything else; a malformed one is dropped, never failing the entry. */
 function readKeyContext(document: unknown): TraceKeyContext | undefined {
   const raw = readObject(document);
   if (raw === undefined) return undefined;
-  const read: Record<string, string | number> = {};
+  const read: Record<string, string> = {};
   for (const field of KEY_CONTEXT_FIELDS) {
-    const value: string | number | undefined =
-      field === 'engineSpiVersion'
-        ? typeof raw[field] === 'number' && Number.isSafeInteger(raw[field]) ? raw[field] : undefined
-        : readBoundedText(raw[field], MAX_TRACE_DESCRIPTOR_CHARS);
+    const value = readBoundedText(raw[field], MAX_TRACE_DESCRIPTOR_CHARS);
     if (value === undefined) return undefined;
     read[field] = value;
   }
@@ -285,6 +283,13 @@ function readRecordedAction(document: unknown): RecordedAction | undefined {
     case 'tool': {
       const derived = readOptional(raw, 'derived', accept(isDerivedReason));
       return derived === undefined ? undefined : { name: 'tool', summary, ...derived };
+    }
+    case 'callTool': {
+      const tool = readBoundedText(raw['tool'], MAX_TRACE_DESCRIPTOR_CHARS);
+      const input = readToolInputJson(raw['input']);
+      const outputDigest = raw['outputDigest'];
+      if (tool === undefined || input === undefined || typeof outputDigest !== 'string' || !SHA256_HEX.test(outputDigest)) return undefined;
+      return { name: 'callTool', summary, tool, input, outputDigest };
     }
     default:
       return undefined;

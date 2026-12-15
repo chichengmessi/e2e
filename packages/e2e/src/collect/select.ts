@@ -1,13 +1,14 @@
 /** Option resolution and test-target selection. */
 
 import { staticSecretLedger } from '@e2e-dev/core/lib/run/secrecy';
-import { ConfigurationError, CollectionError, sanitizeRecordedText, truncateUtf8 } from '@e2e-dev/core/lib/internal/errors';
+import { ConfigurationError, CollectionError, recordedText, truncateUtf8 } from '@e2e-dev/core/lib/internal/errors';
 import { resultId } from '@e2e-dev/core/lib/internal/ids';
 import { expectedFailureOption } from '@e2e-dev/core/lib/internal/expected-failure';
 import { didYouMean, suggestionNote } from '@e2e-dev/core/lib/internal/suggest';
 import type { ResolvedConfig, ResolvedTarget } from '@e2e-dev/core/lib/config/resolve';
 import { attemptKeep, attemptVideo, pairRecording, type AttemptRecordings } from '@e2e-dev/core/lib/internal/recording-modes';
-import type { RecordingMode, TestOptions } from '@e2e-dev/core/lib/types';
+import type { RecordingMode } from '@e2e-dev/core/lib/types';
+import type { TestOptions } from '../types/test.ts';
 import { excludingEntry, type Collection, type CollectedTest, type UncollectedFile } from './collect.ts';
 import { assertFixtureUse } from './fixture-use.ts';
 import { groupChain, type ModuleRegistration } from './registry.ts';
@@ -217,7 +218,7 @@ export function resolveOptions(test: CollectedTest, config: ResolvedConfig): Res
     sessions,
     agents: effectiveAgents(test, pin, config.agentNames),
     agentContext: agentContextParts.length === 0 ? undefined : agentContextParts.join('\n'),
-    skipReason: skipReason === undefined ? undefined : truncateUtf8(sanitizeRecordedText(staticSecretLedger(config.allSecrets).redact(skipReason)), 8192),
+    skipReason: skipReason === undefined ? undefined : recordedText(skipReason, staticSecretLedger(config.allSecrets).redact, 8192),
     expectedFailure: expectedFailureOption(fail),
     serial: serialRoot !== undefined,
     trace,
@@ -864,8 +865,8 @@ function applySessionSelection(
   sessionProducers: ReadonlyMap<string, CollectedTest>,
   uncollected: readonly UncollectedFile[],
 ): TestTargetPair[] {
-  /** Each needed setup, by target and producer, with the sessions a selected test consumes from it. */
-  const neededSetups = new Map<string, Set<string>>();
+  /** Each setup a selected test consumes a session from, keyed by target and producer. */
+  const neededSetups = new Set<string>();
   for (const pair of pairs) {
     if (pair.disposition !== 'run') continue;
     for (const session of consumedSessions(pair.options)) needs(pair, session);
@@ -887,16 +888,11 @@ function applySessionSelection(
         `test "${pair.test.titlePath.join(' > ')}" in ${pair.test.file} consumes session "${session}" but no setup test produces it${known}${cause}`,
       );
     }
-    const key = `${pair.target.name}::${producer.id}`;
-    const sessions = neededSetups.get(key) ?? new Set<string>();
-    sessions.add(session);
-    neededSetups.set(key, sessions);
+    neededSetups.add(`${pair.target.name}::${producer.id}`);
   }
   return pairs.map((pair) => {
     if (pair.test.kind !== 'setup') return pair;
-    const key = `${pair.target.name}::${pair.test.id}`;
-    const sessions = neededSetups.get(key);
-    if (sessions === undefined) return pair;
+    if (!neededSetups.has(`${pair.target.name}::${pair.test.id}`)) return pair;
     // A producer its own platform or target list filters out of the target
     // cannot be promoted; a consumer that needs it is a configuration error,
     // not a silent run elsewhere.
@@ -905,14 +901,8 @@ function applySessionSelection(
         `setup test ${pair.test.id} is required by a session consumer but cannot run on target "${pair.target.name}": ${pair.skip?.reason ?? ''}`,
       );
     }
-    // Saving and restoring a session ride the engine's state capability;
-    // refused here, before the setup runs its login only to fail at save.
-    const engine = pair.target.engine;
-    if (!engine.capabilities.has('state')) {
-      throw new CollectionError(
-        `setup test ${pair.test.id} saves session ${[...sessions].map((name) => `"${name}"`).join(', ')} for a selected test, but target "${pair.target.name}" cannot save or restore a session: engine ${engine.name}, as configured, has no state capability`,
-      );
-    }
+    // Whether the target can save a session is its handle's to say: the
+    // setup's save fails if the handle it opens declares no storage.
     return { ...pair, disposition: 'run' as const, skip: undefined };
   });
 }

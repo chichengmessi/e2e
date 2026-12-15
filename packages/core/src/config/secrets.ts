@@ -41,14 +41,16 @@ export interface Credentials {
 
 export interface Secrets {
   /**
-   * The opaque handle of a secret declared under `config.secrets`. A
-   * credential's password is not one of them: it is
-   * `credentials.user(name).password`. Test code cannot read
-   * the value; `locator.fill` and `agent.act` params accept the handle and
-   * the runner fills the field itself. Called while `e2e.config.ts`
-   * evaluates, it returns a reference by name for an engine option such as
-   * `web({ basicAuth: { password } })`, resolved when the engine starts an
-   * attempt; a name no secret has fails the config load with `INVALID_CONFIG`.
+   * Returns an opaque `Secret` reference by name for an entry declared under
+   * `config.secrets`. A credential's password is not one of them: it is
+   * `credentials.user(name).password`. Test code cannot read the value;
+   * `locator.fill`, `agent.act` params, and a target's
+   * `app.basicAuth.password` accept the reference and resolve it
+   * against the active run's `config.secrets`. `agent.assert` and
+   * `agent.waitFor` params check that the name is configured; their secrets
+   * are never filled. An unconfigured name fails config load with
+   * `INVALID_CONFIG` when held by `app.basicAuth`, or fails the step with
+   * `SECRET_UNAVAILABLE` when used during a run.
    */
   get(name: string): Secret;
 }
