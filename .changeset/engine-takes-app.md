@@ -2,7 +2,6 @@
 'e2e': minor
 '@e2e-dev/core': minor
 '@e2e-dev/web': minor
-'@e2e-dev/bidi': minor
 '@e2e-dev/mobile': minor
 '@e2e-dev/desktop': minor
 '@e2e-dev/electron': minor
@@ -29,7 +28,7 @@
 
 - **Engine factories**: `web({ app: { url, basicAuth, permissions } })`, `mobile({ platform, app: { bundleId, appPath, launchArguments, permissions, linkBase } })`, `desktop({ app: { bundleId, appPath, launchArguments } })`, and `electron({ app: { appPath, launchArguments } })`. A target with an `app` key fails with `INVALID_CONFIG` and names the factory to move it to.
 - **`readyUrl`**: required beside `command`, as an http(s) URL; it no longer defaults to the app URL. A `readyUrl` without `command` is `INVALID_CONFIG`.
-- **Ports**: port `0` and `{port}` expansion are gone. Use a fixed port, or reserve one in a service and pass it through an `env` function.
+- **Ports**: port `0` and `{port}` expansion are gone. Use a fixed port (or pass a port from the environment before the config evaluates).
 - **`environment`**: defaults to `test` and is no longer inferred from the app's host. Set `environment: 'staging'` or `'production'` on a target that runs against a deployed app.
 - **`app.basicAuth.password`**: takes a plain string, not `secrets.get()`. Declare the same value in `secrets` (or `launch(engine, { secrets })`) to redact it.
 - **Replay cache and sessions**: entries key on the target's `identity`, else the origin and base path of the engine's URL. Device and desktop targets no longer key on the bundle id or build path, so recordings made before this release miss once.

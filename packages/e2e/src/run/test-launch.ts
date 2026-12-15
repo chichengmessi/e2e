@@ -53,7 +53,11 @@ function checkOptions(input: unknown, environment: ClientEnvironment, hosting: H
   const effectiveTarget = destination ?? environment.target;
   if (overrides !== undefined) {
     try {
-      effectiveTarget.engine.validateOverrides?.(overrides);
+      const result: unknown = effectiveTarget.engine.validateOverrides?.(overrides);
+      if (typeof result === 'object' && result !== null && 'then' in result && typeof (result as { then?: unknown }).then === 'function') {
+        Promise.resolve(result).catch(() => undefined);
+        throw new E2EError('infrastructure', 'ENGINE_FAILURE', `engine ${effectiveTarget.engine.name} validateOverrides() must be synchronous`);
+      }
     } catch (cause) {
       throw redactOpeningError(cause);
     }

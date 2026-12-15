@@ -89,7 +89,7 @@ the `secrets` the app shows (`docs/reference/security.mdx`).
 
 On the web a test or the agent may open any http(s) URL, and `about:blank`;
 every other scheme (`file:`, `data:`, `javascript:`, `view-source:`, `blob:`)
-is denied. One exception: a target whose `app.url` is itself a file may open
+is denied. One exception: an engine whose `app.url` is itself a file may open
 files in that file's directory, and no directory. Once its page goes
 anywhere else on disk, no model, trace, or failure report is given the
 screen, and no screenshot of a file app is sent to a model or kept on its
@@ -112,12 +112,15 @@ which helps contain a renderer exploit on a page the agent reaches. On Linux,
 where root and most containers cannot start it, `web({ chromiumSandbox: true })`
 turns it on.
 
-Child frames off the site of the target's `url`, its registrable domain, are
-dropped from observations. The browser engine's `headers` and `basicAuth`
-are scoped tighter, to the exact origin of `url` plus the origins
+Child frames off the site of the engine's `app.url`, its registrable domain, are
+dropped from observations. The browser engine's `headers` and `app.basicAuth`
+are scoped tighter, to the exact origin of `app.url` plus the origins
 `credentialOrigins` lists. `headers` stay on a request's redirects to any
 origin, and WebKit answers a basic-auth challenge from any origin when an
-allowed origin is on a default port or an IPv6 host.
+allowed origin is on a default port or an IPv6 host. `app.basicAuth.password`
+is a plain string and is not auto-redacted; declare sensitive passwords (and,
+when a page echoes its `Authorization` header, the base64 `username:password`
+value) under `secrets` to redact them.
 
 ## Telemetry and outbound traffic
 

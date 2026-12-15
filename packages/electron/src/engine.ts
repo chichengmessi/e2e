@@ -165,7 +165,7 @@ const REFUSED_APP_KEYS: Readonly<Record<string, string>> = {
 /** A packaged executable can locate its own entry point. */
 function validateApp(app: ElectronAppOptions = {}, executablePath: string | undefined): ElectronAppOptions {
   if (typeof app !== 'object' || app === null || Array.isArray(app)) throw new ConfigurationError('INVALID_CONFIG', 'electron() app must be an object');
-  const refused = Object.keys(REFUSED_APP_KEYS).find((key) => Object.hasOwn(app, key));
+  const refused = Object.keys(REFUSED_APP_KEYS).find((key) => (app as Readonly<Record<string, unknown>>)[key] !== undefined);
   if (refused !== undefined) throw new ConfigurationError('INVALID_CONFIG', REFUSED_APP_KEYS[refused]!);
   rejectUnknownKeys('app', app, ['appPath', 'launchArguments']);
   const { appPath } = app;

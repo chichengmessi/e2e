@@ -65,6 +65,9 @@ function targetApp(target: Partial<Target>, where: string, projectRoot: string) 
   if (readyUrl !== undefined && typeof readyUrl !== 'string') {
     throw new ConfigurationError('INVALID_CONFIG', `${where} readyUrl must be an http(s) URL`);
   }
+  if (readyUrl !== undefined && readyUrl.includes('{port}')) {
+    throw new ConfigurationError('INVALID_CONFIG', `${where} readyUrl uses {port}, which is no longer supported; pass a fixed port`);
+  }
   const ready = httpUrl(readyUrl, `${where} readyUrl`);
   if (ready !== undefined && new URL(ready).port === '0') {
     throw new ConfigurationError('INVALID_CONFIG', `${where} readyUrl cannot use port 0; pass a concrete port`);

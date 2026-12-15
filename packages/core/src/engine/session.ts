@@ -754,6 +754,9 @@ export function createHandleSession(options: HandleSessionOptions): HandleSessio
         },
       };
       if (snapshot.treeUnavailable === true) {
+        if (snapshot.withheld !== undefined) {
+          throw new ConfigurationError('POLICY_DENIED', snapshot.withheld);
+        }
         if (observeOptions?.pixelFallback !== true || snapshot.pixels === undefined) {
           throw new TestError('UNSUPPORTED_CAPABILITY', 'unavailable semantics require permitted fallback pixels');
         }
@@ -964,7 +967,7 @@ export function createHandleSession(options: HandleSessionOptions): HandleSessio
       if (problem !== undefined) {
         throw new EngineError('ENGINE_FAILURE', `engine ${engine.name} opened a handle that ${problem}`, { retryable: false });
       }
-      declared = declaredOf(opening);
+      declared = declaredOf(opening, engine.name);
       await readFacts(openOptions.signal);
       if (ended) {
         throw new EngineError('INVALID_STATE', `the session on target "${targetName}" closed while its handle was opening`, { retryable: false });
@@ -987,15 +990,22 @@ interface Declared {
 /** What a session declares before its handle opens: nothing. */
 const NOTHING_DECLARED: Declared = { baseUrl: undefined, allowPixels: false, verbs: new Set(), actions: new Set(), pointerActions: new Set(), video: false };
 
-function declaredOf(handle: EngineSessionHandle): Declared {
+function declaredOf(handle: EngineSessionHandle, engineName: string): Declared {
   const { baseUrl, allowPixels } = handle;
   if (baseUrl !== undefined && (typeof baseUrl !== 'string' || baseUrl.trim() === '')) {
-    throw new EngineError('ENGINE_FAILURE', 'handle.baseUrl must be a non-empty string', { retryable: false });
+    throw new EngineError('ENGINE_FAILURE', `engine ${engineName} opened a handle whose baseUrl is not a non-empty string`, { retryable: false });
   }
   if (allowPixels !== undefined && typeof allowPixels !== 'boolean') {
-    throw new EngineError('ENGINE_FAILURE', 'handle.allowPixels must be a boolean', { retryable: false });
+    throw new EngineError('ENGINE_FAILURE', `engine ${engineName} opened a handle whose allowPixels is not a boolean`, { retryable: false });
   }
-  const base = baseUrl === undefined ? undefined : normalizeBaseUrl(baseUrl);
+  let base: NormalizedBaseUrl | undefined;
+  if (baseUrl !== undefined) {
+    try {
+      base = normalizeBaseUrl(baseUrl);
+    } catch (cause) {
+      throw new ConfigurationError('INVALID_APP_URL', `engine ${engineName} opened a handle with an invalid baseUrl: ${errorMessage(cause)}`, { cause });
+    }
+  }
   return {
     baseUrl: base,
     allowPixels: allowPixels !== false && (base === undefined || !isFileBase(base)),

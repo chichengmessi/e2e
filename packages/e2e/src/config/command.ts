@@ -41,7 +41,12 @@ const COMMAND_KEYS: readonly string[] = Object.keys({
  * one: the process would receive `[object Object]`.
  */
 function commandString(value: unknown, label: string): string {
-  if (typeof value === 'string') return value;
+  if (typeof value === 'string') {
+    if (value.includes('{port}')) {
+      throw new ConfigurationError('INVALID_CONFIG', `${label} uses {port}, which is no longer supported; pass a fixed port`);
+    }
+    return value;
+  }
   if (isSecret(value)) {
     throw new ConfigurationError(
       'INVALID_CONFIG',

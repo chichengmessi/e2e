@@ -148,12 +148,8 @@ export function appLifecycle(environment: LifecycleEnvironment, engine: LocatorE
           await this.open();
           return true;
         } catch (cause) {
-          // A handle without a base URL may need an explicit destination.
-          if (
-            base === undefined &&
-            isE2EError(cause) &&
-            (cause.code === 'APP_URL_REQUIRED' || cause.code === 'UNSUPPORTED_CAPABILITY')
-          ) {
+          // A handle without a base URL may need an explicit destination (`APP_URL_REQUIRED`).
+          if (base === undefined && isE2EError(cause) && cause.code === 'APP_URL_REQUIRED') {
             return false;
           }
           throw cause;

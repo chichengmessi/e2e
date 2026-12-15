@@ -15,7 +15,7 @@ import path from 'node:path';
 import { formatNode, prepareObservation, type AgentObservation, type RedactedNode } from '@e2e-dev/core/lib/agent/observation';
 import type { ResolvedConfig } from '../config/project.ts';
 import { diagnosticCall, type EngineCall, type TargetSession } from '@e2e-dev/core/lib/engine/surface';
-import { truncateUtf8, type E2EError } from '@e2e-dev/core/lib/internal/errors';
+import { isE2EError, truncateUtf8, type E2EError } from '@e2e-dev/core/lib/internal/errors';
 import type { SecretLedger } from '@e2e-dev/core/lib/internal/redact';
 import { isTypoOf } from '@e2e-dev/core/lib/internal/suggest';
 import { withAbort } from '@e2e-dev/core/lib/internal/time';
@@ -85,7 +85,9 @@ export async function captureFailureEvidence(options: FailureEvidenceOptions): P
       maxBytes: options.config.limits.maxObservationBytes,
       appOrigin,
     });
-  } catch {
+  } catch (cause) {
+    // A withheld screen (including one with unavailable semantics) must fail closed without taking a screenshot.
+    if (isE2EError(cause) && cause.code === 'POLICY_DENIED') return finish(evidence);
     // The session may be gone with the failure (a crashed page, a closed app).
   }
 

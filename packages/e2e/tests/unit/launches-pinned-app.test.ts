@@ -56,12 +56,15 @@ describe('openInitialApp', () => {
     expect(openApp).toHaveBeenCalledTimes(1);
   });
 
-  it('treats UNSUPPORTED_CAPABILITY without a base URL as nothing to open yet', async () => {
+  it('propagates UNSUPPORTED_CAPABILITY from openApp instead of swallowing it', async () => {
     const openApp = vi.fn(async () => {
-      throw new ConfigurationError('UNSUPPORTED_CAPABILITY', 'mobile() needs app.bundleId or app.appPath');
+      throw new ConfigurationError('UNSUPPORTED_CAPABILITY', 'device daemon does not support this permission');
     });
     await using context = await launch(engineOf({ openApp, navigate: async () => undefined }));
-    expect(await openInitialApp(context.app)).toBe(false);
+    await expect(openInitialApp(context.app)).rejects.toMatchObject({
+      code: 'UNSUPPORTED_CAPABILITY',
+      message: expect.stringContaining('device daemon'),
+    });
     expect(openApp).toHaveBeenCalledTimes(1);
   });
 

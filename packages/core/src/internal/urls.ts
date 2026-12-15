@@ -345,8 +345,8 @@ export function redactUrlsInText(text: string): string {
 export function navigationLabel(input: unknown, base?: string): string {
   if (typeof input !== 'string') return '';
   const trimmed = input.trim();
-  // A device without an HTTP base may join the first segment onto a bare scheme as userinfo.
-  if (base === undefined && /^\/[^/?#]*:[^/?#]*@/.test(trimmed)) return '';
+  // A device without an HTTP base may join the first segment onto a bare scheme as userinfo (`user:pass@host` or `token@host`).
+  if (base === undefined && !/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(trimmed) && /^\/?[^/?#]*@/.test(trimmed)) return '';
   const bareSchemeBase = base !== undefined && base.endsWith('://');
   const joined = bareSchemeBase && !/^[A-Za-z][A-Za-z0-9+.-]*:/.test(trimmed) ? `${base}${trimmed.replace(/^\/+/, '')}` : trimmed;
   const parsed = URL.parse(joined, base !== undefined && !bareSchemeBase ? base : 'https://example.invalid/');

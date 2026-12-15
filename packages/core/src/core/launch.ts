@@ -117,7 +117,7 @@ export function prepare<E extends LaunchEngine>(engine: E, options: PrepareOptio
         return family;
       });
     } else if (client.overrides !== undefined) {
-      try { engine.validateOverrides?.(client.overrides); }
+      try { runValidateOverrides(engine, client.overrides); }
       catch (cause) { throw redactOpeningError(cause); }
     }
     const startupSignal = signal ? AbortSignal.any([signal, startup.signal]) : startup.signal;
@@ -216,7 +216,7 @@ interface ContextLifetime {
 
 type LaunchConfig = { target: ResolvedTarget; config: ResolvedConfig; withdrawSecrets: () => void };
 
-/** Validate storage before memoizing startup or provisioning anything. */
+/** Preflight options, overrides, and static storage facts before provisioning; base-URL storage binding runs after open. */
 function resolveLaunchConfig(engine: LaunchEngine, options: PrepareOptions, { storage, overrides }: ContextOptions): LaunchConfig {
   const { identity, environment = 'test' } = options;
   if (identity !== undefined && (typeof identity !== 'string' || identity.trim() === '')) {
@@ -241,7 +241,7 @@ function resolveLaunchConfig(engine: LaunchEngine, options: PrepareOptions, { st
     const { platform } = engine;
     const auth = resolveSecrets(secrets === undefined ? {} : { secrets }, env);
     withdrawSecrets = shareLaunchSecrets(auth.allSecrets);
-    if (overrides !== undefined) engine.validateOverrides?.(overrides);
+    if (overrides !== undefined) runValidateOverrides(engine, overrides);
     const target = { name: platform, platform, engine, environment, ...(identity === undefined ? {} : { identity }) };
     const agents = resolveAgents(options.agents, undefined);
     for (const [name, agent] of agents.agents) {
@@ -416,4 +416,13 @@ async function openSession(family: Family, own: ContextLifetime, options: Contex
     throw new E2EError('infrastructure', 'CANCELLED', 'the context was cancelled while it was opening');
   }
   return Object.freeze(context);
+}
+
+/** Runs `engine.validateOverrides` synchronously; rejects thenable returns so async validators never escape. */
+function runValidateOverrides(engine: LaunchEngine, overrides: object): void {
+  const result: unknown = engine.validateOverrides?.(overrides);
+  if (typeof result === 'object' && result !== null && 'then' in result && typeof (result as { then?: unknown }).then === 'function') {
+    Promise.resolve(result).catch(() => undefined);
+    throw new E2EError('infrastructure', 'ENGINE_FAILURE', `engine ${engine.name} validateOverrides() must be synchronous`);
+  }
 }

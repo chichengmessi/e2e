@@ -11,6 +11,7 @@ import {
   isFileBase,
   isImplicitTestHost,
   isLoopbackHost,
+  navigationLabel,
   normalizeBaseUrl,
   portOf,
   printableUrl,
@@ -50,6 +51,13 @@ describe('normalizeBaseUrl', () => {
     expect(() => normalizeBaseUrl('http://[::1]:0/app')).toThrow(/port 0 is not supported/);
     expect(() => normalizeBaseUrl('localhost:0/app')).toThrow(/port 0 is not supported/);
     expect(() => normalizeBaseUrl('https://app.test:0')).toThrow(/port 0 is not supported/);
+  });
+
+  it('suppresses potential first-segment userinfo in navigationLabel when base is unknown', () => {
+    expect(navigationLabel('123:sample-password@orders/42')).toBe('');
+    expect(navigationLabel('/demo-token@orders/42')).toBe('');
+    expect(navigationLabel('/orders/42?token=secret')).toBe('/orders/42');
+    expect(navigationLabel('/orders/alice@example.com')).toBe('/orders/alice@example.com');
   });
 
   it('treats root-terminated localhost names as loopback, not remote HTTP', () => {

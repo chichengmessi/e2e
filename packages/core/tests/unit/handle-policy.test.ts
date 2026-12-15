@@ -76,6 +76,36 @@ describe('handle metadata', () => {
     expect(first).not.toBe(second);
     expect(validateOverrides.mock.calls).toEqual([[{ size: 1 }], [{ size: 2 }]]);
   });
+
+  it('rejects an async validateOverrides hook synchronously', async () => {
+    const driver: Engine<unknown, string, EngineExtension, { size: number }> = {
+      ...engine({ dispose }),
+      validateOverrides: (async () => { throw new Error('late rejection'); }) as unknown as (overrides: { size: number }) => void,
+    };
+    await expect(launch(driver, { overrides: { size: 1 } })).rejects.toMatchObject({
+      code: 'ENGINE_FAILURE',
+      message: expect.stringContaining('validateOverrides() must be synchronous'),
+    });
+  });
+
+  it('fails closed with POLICY_DENIED when a withheld snapshot has unavailable semantics', async () => {
+    const handle: EngineSessionHandle = {
+      dispose,
+      observe: async () => ({
+        ...snapshot,
+        root: { ref: { id: 'root', revision: '1' } },
+        treeUnavailable: true,
+        withheld: 'outside the app',
+      }),
+    };
+    const { session, open } = createHandleSession({ engine: engine(handle), targetName: 'test', artifactsDir: tmpdir() });
+    await open({ launch: async () => handle, dispose }, { signal });
+    await expect(session.observe(call)).rejects.toMatchObject({
+      code: 'POLICY_DENIED',
+      message: 'outside the app',
+    });
+    await session.close(call);
+  });
 });
 
 describe('storage and replay identity', () => {
