@@ -49,6 +49,24 @@ test('waits for a button named a little differently', async ({ screen }) => {
 });
 `;
 
+/** Line 6 fails three steps deep, past the frames a stack keeps; line 13 fails inside a block whose error wraps it. */
+const DEEP_FAILURE_TESTS = `import { test, expect } from 'e2e';
+
+test('fails three steps deep', async ({ screen }) => {
+  await screen.navigate('/');
+  await test.step('one', () => test.step('two', () => test.step('three', async () => {
+    await expect(screen.getByRole('button', { name: 'Submit' })).toHaveCount(2, { timeout: 300 });
+  })));
+});
+
+test('fails inside toPass', async ({ screen }) => {
+  await screen.navigate('/');
+  await expect(async () => {
+    await expect(screen.getByRole('button', { name: 'Submit' })).toHaveCount(2, { timeout: 100 });
+  }).toPass({ timeout: 300 });
+});
+`;
+
 const TEARDOWN_TEST = `import { test } from 'e2e';
 
 test.afterEach(async ({ screen }) => {
@@ -162,6 +180,30 @@ describe('failure evidence', () => {
         const shot = attempt.artifacts.find((artifact) => artifact.id === failure.screenshot)!;
         expect(shot.kind).toBe('screenshot');
         expect(fake.operations.some((operation) => operation.method === 'artifacts.screenshot')).toBe(true);
+      } finally {
+        project.cleanup();
+      }
+    },
+    30_000,
+  );
+
+  it(
+    'names the line of the failing assertion when the stack the error kept does not reach the test file',
+    async () => {
+      const fake = createFakeEngine({ platform: 'web' });
+      // A JavaScript file: the harness loads a TypeScript fixture without its source map, so its lines are not the file's.
+      const { outcome, project } = await runProject(
+        { 'tests/deep.e2e.mjs': DEEP_FAILURE_TESTS },
+        { appUrl: FAKE_APP_URL, config: fakeConfig(fake, { tests: 'tests/**/*.e2e.mjs' }) },
+      );
+      try {
+        assertValidReport(outcome.report);
+        for (const [title, line] of [['fails three steps deep', 6], ['fails inside toPass', 13]] as const) {
+          const attempt = reported(outcome, title).attempts.at(-1)!;
+          expect(attempt.error).toMatchObject({ code: 'ASSERTION_FAILED', source: { file: 'tests/deep.e2e.mjs', line } });
+          // A failed step reports the same line, which is how a report finds the step that ended the attempt.
+          expect(attempt.steps.filter((step) => step.api === 'expect.toHaveCount').map((step) => step.error?.source)).toContainEqual(attempt.error?.source);
+        }
       } finally {
         project.cleanup();
       }

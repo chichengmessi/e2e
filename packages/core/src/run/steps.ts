@@ -10,7 +10,7 @@ import { readRecordedModel } from '../cache/trace-fields.ts';
 import { bound } from '../internal/text.ts';
 import { markAbandonedRejection, relocateStack } from '../internal/abandoned.ts';
 import { withAiTraceStep } from '../internal/ai-trace.ts';
-import { asEngineError, classifyError, redactErrorDetails, serializeError, TestError, withHint, type SerializedError } from '../internal/errors.ts';
+import { asEngineError, classifyError, noteStepSource, redactErrorDetails, serializeError, TestError, withHint, type E2EError, type SerializedError } from '../internal/errors.ts';
 import { timestamp } from '../internal/ids.ts';
 import { abortError, cancelledError, withAbort } from '../internal/time.ts';
 import { sourceLocation, type SourceLocation } from '../internal/source.ts';
@@ -749,7 +749,7 @@ export class StepRecorder {
       if (options.passesThrough?.(thrown) !== true) {
         const error = classifyError(thrown);
         record.status = failedStatus(error, thrown);
-        if (!step.rethrown.has(thrown)) record.error = serializeError(error, { projectRoot: this.projectRoot, redact: this.redact });
+        if (!step.rethrown.has(thrown)) this.recordError(record, error, thrown);
       }
       step.group?.rethrown.add(thrown);
       throw thrown;
@@ -963,6 +963,18 @@ export class StepRecorder {
     return signals.length > 1 ? AbortSignal.any(signals) : signals[0];
   }
 
+  /**
+   * Records `error` on the step it failed, at the step's call line when no
+   * stack names a project line, and has `thrown`, the value the step throws
+   * on, carry that line to the attempt. A cut step did not fail: the timeout
+   * or interrupt that cut it gets no line from it.
+   */
+  private recordError(record: StepRecord, error: E2EError, thrown: unknown): void {
+    const failed = record.status !== 'cancelled';
+    record.error = serializeError(error, { projectRoot: this.projectRoot, redact: this.redact, callSite: failed ? record.source : undefined });
+    if (failed) noteStepSource(thrown, record.error.source);
+  }
+
   private async execute<T>(step: ActiveStep, body: () => Promise<T>, options: StepRunOptions, verifiesBefore: number): Promise<T> {
     const { record } = step;
     const startedMs = Date.now();
@@ -993,9 +1005,9 @@ export class StepRecorder {
       const cut = failed.code !== 'CANCELLED' && this.phaseTimeout?.timeOutIfDue() === true ? cancelledError(failure ?? cause) : undefined;
       const error = cut ?? failed;
       record.status = failedStatus(error, cause);
-      record.error = serializeError(error, { projectRoot: this.projectRoot, redact: this.redact });
       // A test catching a handle failure must see the same public code as the step report.
       const onward = cut ?? failure ?? (this.redactThrown || asEngineError(cause) !== undefined ? error : cause);
+      this.recordError(record, error, onward);
       if (reading?.aborted === true && (error.code === 'CANCELLED' || thrown === reading.reason)) {
         markAbandonedRejection(onward);
       }

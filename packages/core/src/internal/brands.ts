@@ -31,3 +31,5 @@ export const pollScopesBrand: unique symbol = Symbol.for('e2e.pollScopes.v1');
 export const sharedSecretsBrand: unique symbol = Symbol.for('e2e.sharedSecrets.v1');
 /** Slot on `globalThis` holding the rejections of steps already failed as not awaited. */
 export const abandonedRejectionsBrand: unique symbol = Symbol.for('e2e.abandonedRejections.v1');
+/** Slot on `globalThis` holding the line each failed step reported, by the value it threw. */
+export const stepSourcesBrand: unique symbol = Symbol.for('e2e.stepSources.v1');

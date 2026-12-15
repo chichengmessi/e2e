@@ -2,6 +2,7 @@
 
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { classifyError, serializeError, TestError } from '@e2e-dev/core/lib/internal/errors';
 import { StepRecorder } from '@e2e-dev/core/lib/run/steps';
 import { reportProgress, type StepProgress } from '../../src/run/records.ts';
 import { AgentError } from '@e2e-dev/core/lib/agent/error';
@@ -51,6 +52,31 @@ describe('StepRecorder step source', () => {
     const { steps } = recorder();
     await steps.run('locator', 'locator.tap', 'tap', async () => undefined);
     expect(steps.all()[0]?.source).toBeUndefined();
+  });
+
+  it('gives its call line to a failure whose stack names no project line, on the step and on the attempt that fails with it', async () => {
+    const projectRoot = path.join(process.cwd(), 'tests');
+    const steps = new StepRecorder('attempt', { projectRoot });
+    for (const thrown of [new TestError('ASSERTION_FAILED', 'wrong text'), new Error('boom')]) {
+      thrown.stack = `${thrown.name}: ${thrown.message}\n    at listOnTimeout (node:internal/timers:644:9)`;
+      await steps.run('assertion', 'expect.toHaveText', 'status', async () => { throw thrown; }).catch(() => undefined);
+      const step = steps.all().at(-1);
+      expect(step?.error?.source).toMatchObject({ file: 'unit/step-progress.test.ts', line: step?.source?.line });
+      // The attempt classifies what the step threw again: a plain error gets a new wrapper there.
+      expect(serializeError(classifyError(thrown), { projectRoot }).source).toEqual(step?.error?.source);
+    }
+  });
+
+  it('leaves a step that was cut without a line: the timeout that cut it failed, not the step', async () => {
+    const projectRoot = path.join(process.cwd(), 'tests');
+    const steps = new StepRecorder('attempt', { projectRoot });
+    const cancelled = new TestError('CANCELLED', 'test timed out');
+    cancelled.stack = 'TestError: test timed out\n    at listOnTimeout (node:internal/timers:644:9)';
+    await steps.run('locator', 'locator.tap', 'tap', async () => { throw cancelled; }).catch(() => undefined);
+    const [step] = steps.all();
+    expect(step).toMatchObject({ status: 'cancelled' });
+    expect(step?.error?.source).toBeUndefined();
+    expect(serializeError(cancelled, { projectRoot }).source).toBeUndefined();
   });
 });
 

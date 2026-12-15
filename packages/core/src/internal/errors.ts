@@ -2,6 +2,7 @@
 
 import { stripVTControlCharacters } from 'node:util';
 import { ConfigurationError, E2E_ERROR_MARKER, E2EError, type E2EErrorOptions, type ErrorCategory, type ErrorDetails } from './error-classes.ts';
+import { stepSourcesBrand } from './brands.ts';
 import { realmSlot } from './realm-slot.ts';
 import { sourceLocation, type SourceLocation } from './source.ts';
 import {
@@ -394,6 +395,8 @@ export function serializeError(
      * one, must not carry it into the report. Defaults to `setErrorRedactor`'s.
      */
     redact?: ((text: string) => string) | undefined;
+    /** The line of the step call that failed, reported when neither stack names a project line. */
+    callSite?: SourceLocation | undefined;
   } = {},
 ): SerializedError {
   const redact = extras.redact ?? redactorSlot.get(globalThis) ?? ((text: string): string => text);
@@ -410,11 +413,50 @@ export function serializeError(
     const details = boundedDetails(error.details, redact);
     if (details !== undefined) serialized.details = details;
   }
-  const stack = (error.cause instanceof Error ? error.cause.stack : undefined) ?? error.stack;
+  const causeStack = error.cause instanceof Error ? error.cause.stack : undefined;
+  const stack = causeStack ?? error.stack;
   if (stack !== undefined) serialized.stack = recordedText(stack, redact, 65536);
-  const source = sourceLocation(stack, extras.projectRoot);
+  const root = extras.projectRoot;
+  // The line its failed step reported comes first, so the attempt and the step agree. Else the cause's stack, then the
+  // error's own: a cause the runner wrapped, such as the read an assertion's deadline cut off, unwinds through runner
+  // code alone. Node keeps ten frames, so either stack can end before the test line: the step's call stands in.
+  const source = root === undefined ? undefined : stepSource(error) ?? sourceLocation(causeStack, root) ?? sourceLocation(error.stack, root) ?? extras.callSite;
   if (source !== undefined) serialized.source = source;
   return serialized;
+}
+
+const stepSourcesSlot = realmSlot<WeakMap<object, SourceLocation>>(stepSourcesBrand);
+
+/**
+ * The line each failed step reported, by the value it threw. Held on
+ * `globalThis`: the step may be recorded by another copy of this package than
+ * the one that serializes the attempt's error.
+ */
+function stepSources(): WeakMap<object, SourceLocation> {
+  let known = stepSourcesSlot.get(globalThis);
+  if (known === undefined) {
+    known = new WeakMap();
+    stepSourcesSlot.set(globalThis, known);
+  }
+  return known;
+}
+
+/**
+ * Records `source` as the line a failed step reported for `thrown`, so the
+ * attempt that fails with it reports the same line whatever its stack kept.
+ * The innermost step's stays: it is the call that failed.
+ */
+export function noteStepSource(thrown: unknown, source: SourceLocation | undefined): void {
+  if (source === undefined || typeof thrown !== 'object' || thrown === null) return;
+  const known = stepSources();
+  if (!known.has(thrown)) known.set(thrown, source);
+}
+
+/** The line a failed step reported for `error`, or for the value it wraps. */
+function stepSource(error: E2EError): SourceLocation | undefined {
+  const known = stepSources();
+  const cause: unknown = error.cause;
+  return known.get(error) ?? (typeof cause === 'object' && cause !== null ? known.get(cause) : undefined);
 }
 
 /** Bytes one detail text keeps. */
