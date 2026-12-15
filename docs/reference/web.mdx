@@ -614,17 +614,20 @@ for its steps:
 - An `agent.act` whose only change is in that frame never records a
   [replay](/cache#when-a-recording-is-written).
 
-An element in a frame that a CSS transform rotates, mirrors, skews, or
-tilts in 3D, on the frame or on an element around it, has no box. Its
-locators still act on it, but `tap({ position })` and `locator.screenshot()`
-fail with `LOCATOR_NOT_FOUND`, `boundingBox()` returns `null`, and the
-agent's semantic tree shows it with no box. So does an element in a frame
-inside `transform-style: preserve-3d` whose transforms would draw it
-differently if each element were flattened, as Chromium does for some
-styles. A frame that a transform only moves or scales keeps its boxes where
-it is drawn. A transform the browser does not draw, such as one on a
-`display: contents` element, or on an element around a modal dialog that
-holds the frame, changes nothing.
+An element in a frame drawn turned, mirrored, skewed, or tilted in 3D, by
+a CSS transform or a motion path on the frame or an element around it, has
+no box. Its locators still act on it, but `tap({ position })` and
+`locator.screenshot()` fail with `LOCATOR_NOT_FOUND`, `boundingBox()`
+returns `null`, and the agent's semantic tree shows it with no box. A frame
+that is only moved or scaled keeps its boxes where it is drawn. In Chromium
+the engine asks the browser where it draws the frame's corners, so a frame
+that two opposite turns draw upright keeps its boxes too. Firefox and WebKit
+do not tell a page where they draw an element, so there an element has a box
+only when the frame and every element around it that draws a transform only
+move it in the plane or scale it up or down: no turn, mirror, skew,
+`perspective()`, move along z, or `offset-path`. A transform the browser
+does not draw, such as one on a `display: contents` element, or on an
+element around a modal dialog that holds the frame, changes nothing.
 
 ```ts
 export interface FrameScreen extends ScreenScope {

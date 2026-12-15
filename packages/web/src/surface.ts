@@ -1091,7 +1091,8 @@ export class PlaywrightSurface implements EngineSessionHandle<WebExtension> {
     try {
       let scale: FrameScale = { x: 1, y: 1 };
       for (const each of elements) {
-        const own = await each.evaluate(frameScale);
+        const handle = await each.elementHandle();
+        const own = await frameScale(handle).finally(() => handle.dispose());
         if (own === null) return { box: null, hidden };
         scale = { x: scale.x * own.x, y: scale.y * own.y };
       }

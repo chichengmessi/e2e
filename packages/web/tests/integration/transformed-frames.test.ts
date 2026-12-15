@@ -59,6 +59,13 @@ const ROUTES: Readonly<Record<string, string>> = {
   '/grouped-flipped-twice': framed('transform:rotateY(180deg)', (iframe) => `<div style="width:300px;transform:rotateY(180deg);transform-style:preserve-3d;will-change:opacity">${iframe}</div>`),
   '/barely-widened': `<!doctype html><style>body{margin:0}</style><script>window.clicked = []</script><iframe style="display:block;border:0;width:2000px;height:40px;transform-origin:0 0;transform:scaleX(1.0005)" srcdoc="<style>body{margin:0}button{display:block;width:2000px;height:40px;margin:0;border:0}</style><button>Left</button>"></iframe>`,
   '/barely-narrowed': `<!doctype html><style>body{margin:0}</style><script>window.clicked = []</script><iframe style="display:block;border:0;width:1000px;height:40px;transform-origin:0 0;transform:scaleX(0.9992)" srcdoc="<style>body{margin:0}button{display:block;width:1000px;height:40px;margin:0;border:0}</style><button>Left</button>"></iframe>`,
+  // Chromium flattens the outer element's group (`will-change`) but keeps the two turns below it in one 3D space, where
+  // they add up to rotateY(120deg) and mirror the frame. All three turns composed, or each flattened, narrow it by the
+  // same amount without mirroring it.
+  '/partly-flattened': framed('transform:rotateY(60deg)', (iframe) => `<div style="width:300px;transform:rotateY(-40.89339465deg);transform-style:preserve-3d;will-change:opacity"><div style="transform:rotateY(60deg);transform-style:preserve-3d">${iframe}</div></div>`),
+  // The wrapper's plane crosses the frame's, and the half of it in front would take the clicks the frame's right half shows.
+  '/turned-back': framed('transform:rotateY(40deg);pointer-events:auto', (iframe) => `<div style="width:300px;transform:rotateY(-40deg);transform-style:preserve-3d;pointer-events:none">${iframe}</div>`),
+  '/on-path': framed("offset-path:path('M 150 70 L 0 70');offset-rotate:auto"),
   '/dialog-tilted': framed('', (iframe) => `<div style="perspective:250px"><dialog style="margin:0;padding:0;border:0;width:300px;height:140px;transform:rotateY(20deg)">${iframe}</dialog></div><script>document.querySelector('dialog').showModal()</script>`),
 };
 
@@ -92,14 +99,14 @@ describe('an iframe a CSS transform draws', () => {
     expect(await session.screen.evaluate<string[]>('window.clicked')).toEqual(['Left']);
   });
 
-  it.each(['/scaled', '/pushed', '/offset-calc', '/dialog-tilted', '/flat-perspective', '/flipped-twice', '/grouped-flipped-twice'])('taps a position in an element of a frame %s, where the element shows', async (route) => {
+  it.each(['/scaled', '/pushed', '/offset-calc', '/dialog-tilted', '/flat-perspective', '/flipped-twice', '/grouped-flipped-twice', '/turned-back', '/static-clipped'])('taps a position in an element of a frame %s, where the element shows', async (route) => {
     await using session = await host.create();
     await session.screen.navigate(route);
     await session.screen.frameLocator('iframe').getByRole('button', 'Right').tap({ position: { x: 10, y: 10 } });
     expect(await session.screen.evaluate<string[]>('window.clicked')).toEqual(['Right']);
   });
 
-  it.each(['/mirrored', '/turned', '/preserved', '/transform-preserved', '/turned-twice', '/flattened', '/clipped-flattened', ...Object.keys(GROUPING).map((name) => `/grouped-${name}`)])('refuses a tap at a position in an element of a frame %s, where no box says where the element shows', async (route) => {
+  it.each(['/mirrored', '/turned', '/preserved', '/transform-preserved', '/turned-twice', '/flattened', '/clipped-flattened', ...Object.keys(GROUPING).map((name) => `/grouped-${name}`), '/partly-flattened'])('refuses a tap at a position in an element of a frame %s, where no box says where the element shows', async (route) => {
     await using session = await host.create();
     await session.screen.navigate(route);
     const left = session.screen.frameLocator('iframe').getByRole('button', 'Left');
@@ -109,6 +116,16 @@ describe('an iframe a CSS transform draws', () => {
     // The element is still there to tap without a position.
     await left.tap();
     expect(await session.screen.evaluate<string[]>('window.clicked')).toEqual(['Left']);
+  });
+
+  // Playwright's own tap with no position misses an element a motion path turns, so only the refusal is checked here.
+  it('refuses a tap at a position in an element of a frame a motion path turns', async () => {
+    await using session = await host.create();
+    await session.screen.navigate('/on-path');
+    const left = session.screen.frameLocator('iframe').getByRole('button', 'Left');
+    await expect(left.tap({ position: { x: 10, y: 10 }, timeout: 1000 })).rejects.toMatchObject({ code: 'LOCATOR_NOT_FOUND' });
+    expect(await left.boundingBox()).toBeNull();
+    expect(await session.screen.evaluate<string[]>('window.clicked')).toEqual([]);
   });
 
   it('shows the agent the box of an element in a frame where it shows, a scale of a hair included, and none in one a transform mirrors or turns', async () => {
@@ -143,11 +160,14 @@ describe('an iframe a CSS transform draws', () => {
         // Two half turns about the middle both share draw the frame as laid out, whether the wrapper keeps it in 3D or not.
         '/flipped-twice': { x: expect.closeTo(50, 3), y: 50, width: expect.closeTo(100, 3), height: 40 },
         '/grouped-flipped-twice': { x: expect.closeTo(50, 3), y: 50, width: expect.closeTo(100, 3), height: 40 },
-        // `clip` applies to a positioned box only: the two turns compose to rotateY(-60deg), which narrows the frame by half,
-        // but flattened at each element they mirror it, and a style the engine does not know of could flatten them.
-        '/static-clipped': undefined,
+        // `clip` applies to a positioned box only: the two turns compose to rotateY(-60deg), which narrows the frame by half.
+        '/static-clipped': { x: expect.closeTo(100, 3), y: 50, width: expect.closeTo(50, 3), height: 40 },
         // Opacity flattens the wrapper, so each turn narrows the frame by cos 60deg about the middle both share.
         '/flattened-twice': { x: expect.closeTo(125, 3), y: 50, width: expect.closeTo(25, 3), height: 40 },
+        '/partly-flattened': undefined,
+        // The two turns about the middle both share cancel out in one 3D space.
+        '/turned-back': { x: expect.closeTo(50, 3), y: 50, width: expect.closeTo(100, 3), height: 40 },
+        '/on-path': undefined,
         '/barely-widened': { x: 0, y: 0, width: expect.closeTo(2001, 2), height: 40 },
         '/barely-narrowed': { x: 0, y: 0, width: expect.closeTo(999.2, 2), height: 40 },
         // Drawn without the perspective above it, the dialog's turn only narrows it: by cos 20deg about its middle.
