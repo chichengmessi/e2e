@@ -730,8 +730,9 @@ killed. It receives the same fixtures as
 
 #### Blocked event loop
 
-A test that blocks its worker's event loop (`while (true) {}` in a fixture,
-`beforeEach`, the body, or `afterEach`) cannot be timed out by that worker.
+A test, hook or fixture teardown that blocks the event loop past its
+deadline times out when it returns. While the event loop is blocked, the
+worker cannot run its timeout handler.
 
 - When the worker has not responded `cleanupTimeout` (at least 5 s) after the
   test timeout, the runner kills it.
@@ -739,7 +740,7 @@ A test that blocks its worker's event loop (`while (true) {}` in a fixture,
   after the attempts before it, and is not retried.
 - The rest of its file runs on a new worker. In a serial group, the members
   after it are skipped.
-- A `beforeAll` or `afterAll` that blocks still hangs the run.
+- A `beforeAll` or `afterAll` that never returns still hangs the run.
 
 <Note>
 A worker with a debugger attached when the test starts (an editor's

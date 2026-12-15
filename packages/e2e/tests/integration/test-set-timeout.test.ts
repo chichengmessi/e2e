@@ -175,6 +175,33 @@ test('runs with the worker fixture', async ({ kept }) => {});
     120_000,
   );
 
+  it('times out a beforeAll hook that returns after blocking past its deadline', async () => {
+    const file = `import { beforeAll, test } from 'e2e';
+
+beforeAll(async () => {
+  test.setTimeout(100);
+  await Promise.resolve();
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 250);
+});
+
+test('requires setup', () => {});
+`;
+    const { outcome, project } = await runProjectWithConfigFile(
+      { 'tests/setup.e2e.ts': file },
+      { configSource: workerFakeConfigSource(1) },
+    );
+    try {
+      expect(outcome.report.run.errors).toContainEqual(expect.objectContaining({
+        code: 'HOOK_FAILED',
+        phase: 'beforeAll',
+        message: 'beforeAll failed: beforeAll hook timed out',
+      }));
+      expect(resultByTitle(outcome, 'requires setup').status).not.toBe('passed');
+    } finally {
+      project.cleanup();
+    }
+  }, 30_000);
+
   it('times out a body that returns after blocking past its deadline', async () => {
     const file = `import { test } from 'e2e';
 

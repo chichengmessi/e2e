@@ -2,4 +2,4 @@
 'e2e': patch
 ---
 
-Fix tests that pass after blocking the event loop past their timeout.
+Enforce timeouts when a test, hook or fixture teardown returns after blocking the event loop past its deadline.
