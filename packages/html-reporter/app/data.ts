@@ -219,12 +219,16 @@ function embeddedUrl(artifactPath: string, files: Readonly<Record<string, string
   const dataUrl = Object.hasOwn(files, artifactPath) ? files[artifactPath] : undefined;
   const match = dataUrl === undefined ? null : /^data:([^;,]+);base64,/u.exec(dataUrl);
   if (dataUrl === undefined || match === null) return undefined;
-  const binary = atob(dataUrl.slice(match[0].length));
-  const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
-  const url = URL.createObjectURL(new Blob([bytes], { type: match[1] ?? '' }));
-  blobUrls.set(artifactPath, url);
-  return url;
+  try {
+    const binary = atob(dataUrl.slice(match[0].length));
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
+    const url = URL.createObjectURL(new Blob([bytes], { type: match[1] ?? '' }));
+    blobUrls.set(artifactPath, url);
+    return url;
+  } catch {
+    return dataUrl;
+  }
 }
 
 /** A video segment of an attempt and the span of the run it covers. */

@@ -435,10 +435,15 @@ function FailureEvidence({ attempt, model }: { attempt: AttemptView; model: Repo
 function Screenshot({ artifact, model }: { artifact: Artifact; model: ReportModel }) {
   const url = artifactUrl(artifact, model.media);
   if (url === undefined) return null;
+  // Use the raw data URL for <img> when embedded so strict iframe CSPs (img-src data: without blob:) still render it.
+  const imgSrc =
+    model.media.mode === 'embed' && artifact.path !== undefined && Object.hasOwn(model.media.files, artifact.path)
+      ? model.media.files[artifact.path]
+      : url;
   const name = artifact.path?.split('/').at(-1) ?? artifact.id;
   return (
     <a href={url} target="_blank" rel="noreferrer" className="e2e-panel block w-fit max-w-full">
-      <img src={url} alt={name} loading="lazy" className="block max-h-[32rem] max-w-full" />
+      <img src={imgSrc} alt={name} loading="lazy" className="block max-h-[32rem] max-w-full" />
     </a>
   );
 }

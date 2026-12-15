@@ -339,6 +339,9 @@ importers:
       '@e2e-dev/github':
         specifier: workspace:*
         version: link:../../packages/github
+      '@e2e-dev/html-reporter':
+        specifier: workspace:*
+        version: link:../../packages/html-reporter
       '@e2e-dev/mobile':
         specifier: workspace:*
         version: link:../../packages/mobile
@@ -434,6 +437,9 @@ importers:
       '@e2e-dev/github':
         specifier: workspace:*
         version: link:../../packages/github
+      '@e2e-dev/html-reporter':
+        specifier: workspace:*
+        version: link:../../packages/html-reporter
       '@types/node':
         specifier: 26.6.12
         version: 26.6.12

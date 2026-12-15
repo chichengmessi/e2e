@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { buildModel, formatDuration, formatTokens, loadWarnings, selectedTarget, statusTabs, stepDepths, timedVideos, videoName, videoPosition, type Artifact, type Step } from '../../app/data.ts';
 import { ListView } from '../../app/list.tsx';
+import { replaceRoute } from '../../app/route.ts';
 import fixture from '../../../e2e/schema/fixtures/report-v1.valid.json' with { type: 'json' };
 
 // The page's own tsconfig checks this file: the model it tests reads the DOM.
@@ -195,5 +196,31 @@ describe('videos of a test that drove a second session', () => {
     expect(videos.map((each) => videoName(each, videos))).toEqual(['test part 1', 'launch-1', 'test part 2']);
     const alone = timedVideos([video('video', at(0)), video('video-part2', at(10))], { mode: 'link', base: 'results' });
     expect(alone.map((each) => videoName(each, alone))).toEqual(['part 1', 'part 2']);
+  });
+});
+
+describe('replaceRoute', () => {
+  it('keeps the search route in memory without mutating location.hash when history.replaceState is blocked', () => {
+    const location = { hash: '#?status=failed' };
+    const fakeWindow = {
+      history: {
+        replaceState() {
+          throw new DOMException('blocked', 'SecurityError');
+        },
+      },
+      location,
+      dispatchEvent() {
+        return true;
+      },
+    };
+    const originalWindow = globalThis.window;
+    Object.defineProperty(globalThis, 'window', { value: fakeWindow, configurable: true, writable: true });
+    try {
+      replaceRoute({ status: 'failed', q: 'cart' });
+      // Typing in search inside an opaque-origin iframe must not push history entries via location.hash.
+      expect(location.hash).toBe('#?status=failed');
+    } finally {
+      Object.defineProperty(globalThis, 'window', { value: originalWindow, configurable: true, writable: true });
+    }
   });
 });
