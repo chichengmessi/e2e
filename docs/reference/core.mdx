@@ -274,6 +274,8 @@ It adds `name` and `target` to each context.
 - `platform` is `web`, `ios`, `android`, or a custom engine's own label.
 - On an engine with tabs or windows, `screens()`, `waitForScreen()`, and
   `newScreen()` give the others. `context.screen` stays on the first.
+- A call that fails rejects with a redacted error that has a `code` and no raw
+  `cause`. Recognize it with `isE2EError`.
 
 <Note>
   Await every call. One that nothing awaits rejects unhandled when its

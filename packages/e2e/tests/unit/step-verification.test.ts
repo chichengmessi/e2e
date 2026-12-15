@@ -6,6 +6,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { setFlagsFromString } from 'node:v8';
+import { inspect } from 'node:util';
 import { runInNewContext } from 'node:vm';
 import { describe, expect, it, vi } from 'vitest';
 import { StepRecorder, type StepCacheInfo } from '@e2e-dev/core/lib/run/steps';
@@ -94,23 +95,47 @@ describe('StepRecorder.lastVerifiedStepIndex', () => {
     expect(steps.lastVerifiedStepIndex).toBe(5);
   });
 
-  it('throws a failed step\'s error classified and redacted when asked to', async () => {
+  it('throws a failed step\'s error classified, redacted, and without its cause when asked to', async () => {
     const redact = (text: string): string => text.replaceAll('hunter2', '[SECRET]');
     const thrown = new Error('the page printed hunter2', { cause: new Error('driver saw hunter2') });
     const steps = new StepRecorder('attempt', { redact, redactThrown: true });
     const caught = await steps.run('app', 'app.open', '/', () => Promise.reject(thrown)).then(() => undefined, (cause: Error) => cause);
-    expect(caught).toMatchObject({ code: 'ERROR', cause: thrown });
-    expect(`${thrown.message} ${thrown.stack} ${(thrown.cause as Error).message}`).not.toContain('hunter2');
-    const kept = new Error('the page printed hunter2');
-    await new StepRecorder('attempt', { redact }).run('app', 'app.open', '/', () => Promise.reject(kept)).catch(() => undefined);
-    expect(kept.message).toContain('hunter2');
+    expect(caught).toMatchObject({ code: 'ERROR', name: 'TestError', message: expect.stringContaining('the page printed [SECRET]') });
+    expect(caught).not.toHaveProperty('cause');
+    expect(`${caught?.message} ${caught?.stack}`).not.toContain('hunter2');
+    // The test's own error is not rewritten.
+    expect(thrown.message).toContain('hunter2');
   });
 
-  it('keeps the cause of an agent error that is not a failed model call, such as a hook\'s own error', async () => {
-    const mine = new Error('the test stopped the run');
-    const steps = new StepRecorder('attempt', { redact: (text) => text, redactThrown: true });
-    const caught = await steps.run('agent', 'agent.act', 'x', () => Promise.reject(new AgentError('ACTION_FAILED', 'hook failed', { cause: mine }))).then(() => undefined, (cause: Error) => cause);
-    expect(caught?.cause).toBe(mine);
+  it('keeps no raw data from a thrown error that cannot be redacted in place', async () => {
+    const secret = 'sk-fake-thrown-4d1c';
+    const redact = (text: string): string => text.replaceAll(secret, '<secret:k>');
+    const withProperty = Object.assign(new Error('request failed'), { response: { body: secret } });
+    const withRecordCause = new Error('request failed', { cause: { token: secret } });
+    const aggregate = new AggregateError([new Error(`inner ${secret}`), { token: secret }], 'two failures');
+    const frozen = Object.freeze(new Error(`frozen ${secret}`));
+    const frozenRunner = Object.freeze(Object.assign(new AgentError('ACTION_FAILED', `agent saw ${secret}`, { cause: { token: secret } }), { extra: secret }));
+    for (const thrown of [withProperty, withRecordCause, aggregate, frozen, frozenRunner]) {
+      const steps = new StepRecorder('attempt', { redact, redactThrown: true });
+      const caught = await steps.run('app', 'app.open', '/', () => Promise.reject(thrown)).then(() => undefined, (cause: unknown) => cause);
+      expect(caught).toBeInstanceOf(Error);
+      expect(caught).toMatchObject({ code: expect.any(String), category: expect.any(String) });
+      expect(caught).not.toHaveProperty('cause');
+      expect(caught).not.toHaveProperty('errors');
+      expect(Object.keys(caught as object)).not.toContain('response');
+      expect(inspect(caught, { depth: 10, showHidden: true })).not.toContain(secret);
+    }
+  });
+
+  it('keeps an agent error\'s class, code, and blocked flag but not its cause', async () => {
+    const mine = new Error('the test stopped the run with hunter2');
+    const redact = (text: string): string => text.replaceAll('hunter2', '[SECRET]');
+    const steps = new StepRecorder('attempt', { redact, redactThrown: true });
+    const thrown = new AgentError('ACTION_FAILED', 'hook failed: hunter2', { cause: mine, blocked: true });
+    const caught = await steps.run('agent', 'agent.act', 'x', () => Promise.reject(thrown)).then(() => undefined, (cause: Error) => cause);
+    expect(caught).toBeInstanceOf(AgentError);
+    expect(caught).toMatchObject({ code: 'ACTION_FAILED', blocked: true, message: 'hook failed: [SECRET]', explanation: 'hook failed: [SECRET]' });
+    expect(caught).not.toHaveProperty('cause');
   });
 
   it('rebuilds a failed model call, from this copy or another, as its own agent error with its text redacted and no cause', async () => {
@@ -158,6 +183,32 @@ describe('StepRecorder.lastVerifiedStepIndex', () => {
     expect(caught).toMatchObject({ code: 'MODEL_PROVIDER_FAILED', message: 'provider said <secret:k>' });
     expect(caught).not.toHaveProperty('cause');
     expect(steps.all()[0]?.error?.code).toBe('STEP_NOT_AWAITED');
+  });
+
+  it('does not prove a step still running beside the check', async () => {
+    const steps = new StepRecorder('attempt');
+    const acting = deferred();
+    const act = steps.run('agent', 'agent.act', 'add an expense', () => acting.promise);
+    await steps.run('locator', 'locator.waitFor', 'toast → visible', pass, { verifies: true });
+    // Only steps before the running `agent.act` at index 0 are proven: none.
+    expect(steps.lastVerifiedStepIndex).toBe(0);
+    acting.resolve();
+    await act;
+    expect(steps.lastVerifiedStepIndex).toBe(0);
+    await steps.run('assertion', 'expect.toBeVisible', 'the new row', pass, { verifies: true });
+    expect(steps.lastVerifiedStepIndex).toBe(2);
+  });
+
+  it('proves the steps that finished before a sibling still running', async () => {
+    const steps = new StepRecorder('attempt');
+    await steps.run('agent', 'agent.act', 'open the form', pass);
+    const acting = deferred();
+    const guest = steps.forContext('fixture-guest', {});
+    const act = guest.run('agent', 'agent.act', 'add an expense', () => acting.promise);
+    await steps.group('group', async () => steps.run('locator', 'locator.waitFor', 'toast → visible', pass, { verifies: true }));
+    expect(steps.lastVerifiedStepIndex).toBe(1);
+    acting.resolve();
+    await act;
   });
 
   it('does not advance on a verification step that failed', async () => {
