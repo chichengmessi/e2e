@@ -14,6 +14,7 @@ import type { ExecutorObservation } from '@e2e-dev/core/lib/agent/executor';
 import { ScreenPresenter } from '@e2e-dev/core/lib/agent/screen-update';
 import { ConfigurationError } from '@e2e-dev/core/lib/internal/errors';
 import { createSessionCatalog } from '../../src/session-tools/catalog.ts';
+import { captureFailureEvidence } from '../../src/run/failure-evidence.ts';
 import { invokeTool } from '../../src/session-tools/tools.ts';
 import { fakeExecutorContext } from '../helpers/fake-executor-context.ts';
 
@@ -127,6 +128,36 @@ describe('locate', () => {
       });
     } finally {
       rmSync(projectRoot, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('captureFailureEvidence on withheld screen', () => {
+  it('takes no screenshot when observe throws POLICY_DENIED (e.g. withheld treeUnavailable snapshot)', async () => {
+    const screenshot = vi.fn(async () => 'failure.png');
+    const dir = mkdtempSync(path.join(tmpdir(), 'e2e-fail-ev-'));
+    try {
+      const evidence = await captureFailureEvidence({
+        session: {
+          baseUrl: undefined,
+          allowPixels: true,
+          observe: async () => {
+            throw new ConfigurationError('POLICY_DENIED', 'outside the app');
+          },
+          artifacts: { screenshot },
+        } as never,
+        error: new ConfigurationError('ASSERTION_FAILED', 'failed'),
+        ownStep: true,
+        ledger: { redact: (text: string) => text, redactCut: (text: string) => text } as never,
+        config: { limits: { maxObservationBytes: 10_000 } } as never,
+        artifacts: { dir, register: (kind: string) => kind, link: (kind: string) => kind },
+        operation: (signal, timeoutMs) => ({ signal, timeoutMs, origin: 'test' }),
+        interrupt: new AbortController().signal,
+      });
+      expect(evidence).toBeUndefined();
+      expect(screenshot).not.toHaveBeenCalled();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

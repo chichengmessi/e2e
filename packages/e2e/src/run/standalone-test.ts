@@ -217,7 +217,7 @@ export function createStandaloneTestRun(env: AutomationSession, test: Standalone
   const budget = new AttemptBudget(env.signal, new Deadline(test.pair.options.timeout));
   const recordings = config.cache.mode === 'off' ? undefined : new ContextRecordings({
     cache: config.cache, projectRoot: config.projectRoot, projectId: config.projectId, testId: test.pair.test.id,
-    target: replayIdentity(target), recordings: storedRecordingsFor(config.cache),
+    target: replayIdentity(target, undefined, env.session.baseUrl), recordings: storedRecordingsFor(config.cache),
   });
   const cache = recordings?.cache();
   const environment = {

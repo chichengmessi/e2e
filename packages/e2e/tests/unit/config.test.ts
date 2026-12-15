@@ -1552,4 +1552,16 @@ describe('services', () => {
 
     expect(resolve({ services: { email: undefined, alpha: service } }).services).toEqual([['alpha', service]]);
   });
+
+  it('rejects {port} placeholders in command args, command env, and readyUrl', () => {
+    expect(() => resolve({
+      targets: [{ name: 'web', engine: TARGETS[0]!.engine, command: { executable: 'node', args: ['s.js', '{port}'] }, readyUrl: 'http://127.0.0.1:3000' }],
+    })).toThrow(expect.objectContaining({ code: 'INVALID_CONFIG', message: expect.stringContaining('{port}') }));
+    expect(() => resolve({
+      targets: [{ name: 'web', engine: TARGETS[0]!.engine, command: { executable: 'node', env: { PORT: '{port}' } }, readyUrl: 'http://127.0.0.1:3000' }],
+    })).toThrow(expect.objectContaining({ code: 'INVALID_CONFIG', message: expect.stringContaining('{port}') }));
+    expect(() => resolve({
+      targets: [{ name: 'web', engine: TARGETS[0]!.engine, command: { executable: 'node' }, readyUrl: 'http://127.0.0.1:{port}' }],
+    })).toThrow(expect.objectContaining({ code: 'INVALID_CONFIG', message: expect.stringContaining('{port}') }));
+  });
 });

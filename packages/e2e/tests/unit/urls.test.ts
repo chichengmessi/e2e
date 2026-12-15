@@ -56,6 +56,7 @@ describe('normalizeBaseUrl', () => {
   it('suppresses potential first-segment userinfo in navigationLabel when base is unknown', () => {
     expect(navigationLabel('123:sample-password@orders/42')).toBe('');
     expect(navigationLabel('/demo-token@orders/42')).toBe('');
+    expect(navigationLabel('https:/user:pass@host/x')).toBe('https://host/x');
     expect(navigationLabel('/orders/42?token=secret')).toBe('/orders/42');
     expect(navigationLabel('/orders/alice@example.com')).toBe('/orders/alice@example.com');
   });

@@ -409,7 +409,15 @@ class ActDispatch {
    */
   async captureEvidence(): Promise<string | undefined> {
     const { screenshot } = this.runtime.engine.session.artifacts;
-    if (this.spec.kind !== 'assert' || this.spec.screenshot === false || !this.runtime.engine.session.allowPixels || screenshot === undefined) return undefined;
+    if (
+      this.spec.kind !== 'assert' ||
+      this.spec.screenshot === false ||
+      !this.runtime.engine.session.allowPixels ||
+      this.feed.withheld ||
+      screenshot === undefined
+    ) {
+      return undefined;
+    }
     const { signal } = this.accounting;
     if (signal.aborted) return undefined;
     try {

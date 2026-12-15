@@ -106,6 +106,34 @@ describe('handle metadata', () => {
     });
     await session.close(call);
   });
+
+  it('skips assertion evidence screenshot when a custom executor catches POLICY_DENIED from a withheld screen', async () => {
+    const screenshot = vi.fn(async () => new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' }));
+    const handle: EngineSessionHandle = {
+      dispose,
+      observe: async () => ({ ...snapshot, withheld: 'outside the app' }),
+      artifacts: { screenshot },
+    };
+    await using context = await launch(engine(handle), {
+      agents: {
+        default: {
+          executor: {
+            name: 'catching-judge',
+            runStep: async (step) => {
+              try {
+                await step.observe();
+              } catch {
+                return { status: 'blocked', summary: 'withheld', errorCode: 'POLICY_DENIED' };
+              }
+              return { status: 'passed', summary: 'ok' };
+            },
+          },
+        },
+      },
+    });
+    await expect(context.agent.assert('page shows account')).rejects.toMatchObject({ code: 'POLICY_DENIED' });
+    expect(screenshot).not.toHaveBeenCalled();
+  });
 });
 
 describe('storage and replay identity', () => {

@@ -349,7 +349,8 @@ export function navigationLabel(input: unknown, base?: string): string {
   if (base === undefined && !/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(trimmed) && /^\/?[^/?#]*@/.test(trimmed)) return '';
   const bareSchemeBase = base !== undefined && base.endsWith('://');
   const joined = bareSchemeBase && !/^[A-Za-z][A-Za-z0-9+.-]*:/.test(trimmed) ? `${base}${trimmed.replace(/^\/+/, '')}` : trimmed;
-  const parsed = URL.parse(joined, base !== undefined && !bareSchemeBase ? base : 'https://example.invalid/');
+  // Parse standalone first when `base` is absent so single-slash forms like `https:/user:pass@host/x` still strip userinfo.
+  const parsed = (base === undefined ? URL.parse(joined) : null) ?? URL.parse(joined, base !== undefined && !bareSchemeBase ? base : 'https://example.invalid/');
   if (parsed === null) return '';
   if (parsed.username !== '' || parsed.password !== '' || bareSchemeBase) {
     parsed.username = '';
