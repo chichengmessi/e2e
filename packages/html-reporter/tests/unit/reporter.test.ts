@@ -14,9 +14,11 @@ const TEMPLATE = `<!doctype html><script id="e2e-report" type="application/json"
 
 /** The payload the page would parse back out of a filled template. */
 function parsePayload(page: string): ReportPayload {
-  const match = /<script id="e2e-report" type="application\/json">(.*?)<\/script>/su.exec(page);
-  if (match?.[1] === undefined) throw new Error('no payload script in the page');
-  return JSON.parse(match[1]) as ReportPayload;
+  const jsonTag = /<script id="e2e-report" type="application\/json">(.*?)<\/script>/su.exec(page);
+  if (jsonTag?.[1] !== undefined) return JSON.parse(jsonTag[1]) as ReportPayload;
+  const globalAssign = /window\.e2eReportPayload=([^\n]*?);\n/u.exec(page);
+  if (globalAssign?.[1] !== undefined) return JSON.parse(globalAssign[1]) as ReportPayload;
+  throw new Error('no payload script in the page');
 }
 
 describe('embedPayload', () => {
@@ -192,6 +194,11 @@ describe('renderReport', () => {
       () => false,
     );
     if (hasDist) {
+      const builtHtml = await readFile(distTemplate, 'utf8');
+      // GitHub's embedded_html sandbox runs inline scripts inside one classic <script> (no module/json scripts).
+      expect(builtHtml.match(/<\/script>/gu)).toHaveLength(1);
+      expect(builtHtml).not.toMatch(/<script\b[^>]*\btype=/u);
+      expect(builtHtml.match(/<style\b[^>]*>/gu)).toEqual(['<style>']);
       const { htmlReport: distHtmlReport } = (await import('../../dist/index.js')) as { htmlReport: typeof htmlReport };
       const doc = await distHtmlReport({ name: 'Checkout E2E' })({ ...finishedRun(root), report });
       expect(doc).toMatchObject({ format: 'html', name: 'Checkout E2E' });

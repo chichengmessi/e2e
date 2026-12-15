@@ -37,6 +37,14 @@ function Shell({ children }: { children: ReactNode }) {
   );
 }
 
+// Set the saved theme before first render so a light or dark choice never flashes the other.
+try {
+  const theme = localStorage.getItem('e2e-report-theme');
+  if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
+} catch {
+  // Storage can be off in sandboxed frames or private windows.
+}
+
 const payload = readPayload();
 const root = document.getElementById('root');
 if (root !== null) {
