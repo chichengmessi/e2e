@@ -24,6 +24,9 @@ describe('detectGit', () => {
       expect(await detectGit(repo, {})).toEqual({ commit, branch: 'feature', dirty: true });
       runGit(repo, 'switch', '--quiet', '--detach');
       expect(await detectGit(repo, {})).toEqual({ commit, dirty: true });
+      runGit(repo, 'switch', '--quiet', 'feature');
+      // Inside `.git` directly, `git status` fails (no work tree) while ref queries succeed.
+      expect(await detectGit(path.join(repo, '.git'), {})).toEqual({ commit, branch: 'feature' });
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }

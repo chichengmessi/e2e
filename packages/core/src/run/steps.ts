@@ -1063,7 +1063,18 @@ export class StepRecorder {
       step.abandoned = true;
       record.status = 'failed';
       // An abandoned agent call can end before its executor publishes the required step metrics.
-      if (record.kind === 'agent') record.metrics ??= { modelCalls: 0, actionSteps: 0, observationBytes: 0, contextBytes: 0, ledgerBytes: 0 };
+      if (record.kind === 'agent') {
+        record.metrics ??= {
+          modelCalls: record.events.filter((item) => item.kind === 'model').length,
+          actionSteps: 0,
+          observationBytes: record.events.reduce(
+            (max, item) => (item.kind === 'observation' && item.bytes !== undefined ? Math.max(max, item.bytes) : max),
+            0,
+          ),
+          contextBytes: 0,
+          ledgerBytes: 0,
+        };
+      }
       record.durationMs = Math.max(0, Date.now() - Date.parse(record.startedAt));
       record.error = serializeError(error, { projectRoot: this.projectRoot, redact: this.redact });
       if (step.pending !== undefined) {

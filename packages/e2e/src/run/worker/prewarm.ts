@@ -48,11 +48,43 @@ function forkWorker(cwd: string, env: NodeJS.ProcessEnv): ChildProcess | undefin
 
 let standby: { child: ChildProcess; env: NodeJS.ProcessEnv } | undefined;
 
+/**
+ * True when `NODE_OPTIONS` passes a preload, loader, inspector, or env-file
+ * flag (including quoted or backslash-escaped forms Node itself accepts).
+ */
+function hasCwdSensitiveNodeOption(raw: string | undefined): boolean {
+  if (raw === undefined || raw === '') return false;
+  let i = 0;
+  while (i < raw.length) {
+    while (i < raw.length && /\s/.test(raw[i]!)) i += 1;
+    if (i >= raw.length) break;
+    let token = '';
+    let quoted = false;
+    while (i < raw.length && (quoted || !/\s/.test(raw[i]!))) {
+      const ch = raw[i]!;
+      if (ch === '"') {
+        quoted = !quoted;
+      } else if (quoted && ch === '\\' && i + 1 < raw.length) {
+        i += 1;
+        token += raw[i]!;
+      } else {
+        token += ch;
+      }
+      i += 1;
+    }
+    if (quoted) return true;
+    if (/^(?:-r(?:$|=)|--(?:require|import|(?:experimental-)?loader|env-file(?:-if-exists)?)(?:$|=)|--inspect)/.test(token)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** Start one unreferenced child. A failed speculative fork leaves the normal spawn path available. */
 export function prewarmWorker(): void {
   if (standby !== undefined || onBun) return;
   // Node can print the environment before redaction starts. User preloads may also depend on the project's cwd.
-  if (debuglog('child_process').enabled || process.env.NODE_DEBUG || /(?:^|\s)(?:-r|--(?:require|import|(?:experimental-)?loader|inspect))/.test(process.env.NODE_OPTIONS ?? '')) return;
+  if (debuglog('child_process').enabled || process.env.NODE_DEBUG || hasCwdSensitiveNodeOption(process.env.NODE_OPTIONS)) return;
   const env = { ...process.env };
   let child: ChildProcess | undefined;
   try {

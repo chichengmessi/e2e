@@ -115,6 +115,21 @@ describe('the run command through the CLI', () => {
     expect(ran.exitCode, ran.output).toBe(0);
   });
 
+  it('loads a quoted NODE_OPTIONS preload from the selected project root', () => {
+    const caller = fixture({ 'preload.cjs': "globalThis.__E2E_PRELOAD = 'caller';\n" });
+    const target = fixture({
+      'preload.cjs': "globalThis.__E2E_PRELOAD = 'target';\n",
+      'e2e.config.ts': fakeConfig(),
+      'tests/preload.e2e.ts': test('preload', "if (globalThis.__E2E_PRELOAD !== 'target') throw new Error('wrong preload: ' + String(globalThis.__E2E_PRELOAD));"),
+    });
+    const ran = rerun(
+      caller,
+      ['run', '--config', path.join(target.dir, 'e2e.config.ts')],
+      { NODE_OPTIONS: '"--require" ./preload.cjs' },
+    );
+    expect(ran.exitCode, ran.output).toBe(0);
+  });
+
   it('records an unawaited first agent call before the test returns', () => {
     const ran = cli({
       'e2e.config.ts': fakeConfig('{}', `

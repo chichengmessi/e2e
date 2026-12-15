@@ -62,8 +62,19 @@ export async function detectGit(projectRoot: string, env: NodeJS.ProcessEnv): Pr
   if (maybeInGitRepo(projectRoot, env)) {
     // One git process covers commit, branch, and tracked cleanliness together.
     const statusV2 = await git(projectRoot, ['status', '--porcelain=v2', '--branch', '--untracked-files=no']);
-    const info = statusV2 === undefined ? undefined : parseStatusV2(statusV2);
-    if (info !== undefined) return info;
+    if (statusV2 !== undefined) {
+      const info = parseStatusV2(statusV2);
+      if (info !== undefined) return info;
+    } else {
+      // Keep commit and branch provenance when working-tree scanning times out or fails.
+      const [commit, branch] = await Promise.all([
+        git(projectRoot, ['rev-parse', 'HEAD']),
+        git(projectRoot, ['symbolic-ref', '--short', 'HEAD']),
+      ]);
+      if (commit !== undefined && COMMIT_HASH.test(commit)) {
+        return { commit, ...(branch === undefined || branch === '' ? {} : { branch }) };
+      }
+    }
   }
   const ciCommit = env['GITHUB_SHA'];
   if (ciCommit === undefined || !COMMIT_HASH.test(ciCommit)) return undefined;

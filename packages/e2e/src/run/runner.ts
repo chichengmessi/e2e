@@ -848,10 +848,8 @@ export async function run(options: RunOptions = {}): Promise<RunOutcome> {
     const report = outputLayout(config.output).report;
     const timings = timingsPath(config);
     const history = await loadTimings(timings, report);
-    const [reportPath] = await Promise.all([
-      writeCanonicalReport(config, document),
-      timings === report ? undefined : writeTimingsHistory(config, document, history),
-    ]);
+    if (timings !== report) await writeTimingsHistory(config, document, history);
+    const reportPath = await writeCanonicalReport(config, document);
     if (reportPath !== undefined) await writeWithReruns(config, document);
     return reportPath;
   };
