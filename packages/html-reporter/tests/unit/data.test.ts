@@ -211,6 +211,7 @@ describe('sandboxed iframe routing', () => {
   ])('clears the in-memory search filter when clicking All tests (#) again in %s', (_mode, href, baseURI) => {
     const winListeners = new Map<string, Set<() => void>>();
     const docListeners = new Map<string, Set<(event: MouseEvent) => void>>();
+    const dispatched: string[] = [];
     const location = { href, hash: '#' };
     const fakeWindow = {
       history: {
@@ -227,7 +228,9 @@ describe('sandboxed iframe routing', () => {
       removeEventListener(type: string, fn: () => void) {
         winListeners.get(type)?.delete(fn);
       },
-      dispatchEvent() {
+      dispatchEvent(event: Event) {
+        dispatched.push(event.type);
+        for (const fn of winListeners.get(event.type) ?? []) fn();
         return true;
       },
     };
@@ -266,13 +269,16 @@ describe('sandboxed iframe routing', () => {
     Object.defineProperty(globalThis, 'Element', { value: FakeElement, configurable: true, writable: true });
     const unbind = bindRouteListeners();
     try {
-      // Search stores the query in memory without mutating location.hash (no history spam).
+      // Search stores the query in memory without mutating location.hash (no history spam)
+      // and notifies mounted subscribers.
       replaceRoute({ q: 'Cart' });
       expect(location.hash).toBe('#');
+      expect(dispatched).toEqual(['e2e-route-change']);
       expect(renderToStaticMarkup(createElement(RouteProbe))).toBe('<span>Cart</span>');
 
       // Clicking "All tests" (`#`) while location.hash is already `#` fires no hashchange,
-      // yet still clears the in-memory search filter.
+      // yet still notifies mounted subscribers and clears the in-memory search filter.
+      dispatched.length = 0;
       let prevented = false;
       const clickEvent = {
         defaultPrevented: false,
@@ -288,6 +294,7 @@ describe('sandboxed iframe routing', () => {
       } as unknown as MouseEvent;
       for (const listener of docListeners.get('click') ?? []) listener(clickEvent);
       expect(prevented).toBe(_mode === 'srcdoc');
+      expect(dispatched).toEqual(['e2e-route-change']);
       expect(renderToStaticMarkup(createElement(RouteProbe))).toBe('<span></span>');
     } finally {
       unbind();

@@ -7,16 +7,17 @@
 
 import { useSyncExternalStore } from 'react';
 
+const ROUTE_CHANGE = 'e2e-route-change';
+
 /**
  * In-memory route used when `history.replaceState` is blocked (opaque-origin
  * sandboxed iframes), so typing in the search box does not push a browser
  * history entry on every keystroke. Cleared on any real `hashchange`.
  */
 let memoryHash: string | undefined;
-const listeners = new Set<() => void>();
 
 function notify(): void {
-  for (const listener of listeners) listener();
+  window.dispatchEvent(new Event(ROUTE_CHANGE));
 }
 
 /**
@@ -38,9 +39,11 @@ function hashResolvesOutsideDocument(): boolean {
 }
 
 function subscribe(onChange: () => void): () => void {
-  listeners.add(onChange);
+  window.addEventListener('hashchange', onChange);
+  window.addEventListener(ROUTE_CHANGE, onChange);
   return () => {
-    listeners.delete(onChange);
+    window.removeEventListener('hashchange', onChange);
+    window.removeEventListener(ROUTE_CHANGE, onChange);
   };
 }
 
@@ -52,8 +55,10 @@ function subscribe(onChange: () => void): () => void {
  */
 export function bindRouteListeners(): () => void {
   const onHashChange = (): void => {
-    memoryHash = undefined;
-    notify();
+    if (memoryHash !== undefined) {
+      memoryHash = undefined;
+      notify();
+    }
   };
   const intercept = hashResolvesOutsideDocument();
   const onClick = (event: MouseEvent): void => {
