@@ -195,8 +195,11 @@ describe('renderReport', () => {
     );
     if (hasDist) {
       const builtHtml = await readFile(distTemplate, 'utf8');
-      // GitHub's embedded_html sandbox runs inline scripts inside one classic <script> (no module/json scripts).
+      // GitHub's embedded_html sandbox injects HTML via innerHTML (leaving <script> inert),
+      // so the built page uses one classic <script id="e2e-app"> plus an onload bootstrapper.
       expect(builtHtml.match(/<\/script>/gu)).toHaveLength(1);
+      expect(builtHtml).toContain('<script id="e2e-app">');
+      expect(builtHtml).toContain("document.getElementById('e2e-app')");
       expect(builtHtml).not.toMatch(/<script\b[^>]*\btype=/u);
       expect(builtHtml.match(/<style\b[^>]*>/gu)).toEqual(['<style>']);
       const { htmlReport: distHtmlReport } = (await import('../../dist/index.js')) as { htmlReport: typeof htmlReport };
