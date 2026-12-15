@@ -168,11 +168,6 @@ const reserveHost: ReserveHost = (engine, target) => {
   };
 };
 
-function fatal(cause: unknown): void {
-  send({ type: 'fatal', error: serializeError(classifyError(cause)) });
-  exitAfterFlush(1);
-}
-
 /**
  * Loads the project config in this process and verifies it matches the
  * runner's, then assembles everything the worker core needs. Reporters,
@@ -269,6 +264,16 @@ function main(): void {
     process.stderr.write('e2e worker requires an IPC channel\n');
     process.exit(1);
   }
+  let worker: TargetWorker | undefined;
+  let crashed = false;
+  const fatal = (cause: unknown): void => {
+    if (crashed) return exitAfterFlush(1);
+    crashed = true;
+    send({ type: 'fatal', error: serializeError(classifyError(cause)) });
+    if (worker === undefined) return exitAfterFlush(1);
+    worker.handle({ type: 'terminate' });
+  };
+
   // Interrupts arrive over IPC; terminal signals target the runner process.
   process.on('SIGINT', () => undefined);
   process.on('SIGTERM', () => undefined);
@@ -289,7 +294,6 @@ function main(): void {
     if (worker?.strayRejection(cause) !== true) fatal(cause);
   });
 
-  let worker: TargetWorker | undefined;
   const flushOutput = captureOutput(() => worker?.pairInFlight);
 
   // The channel closes when the runner is gone: killed, crashed, or exited
@@ -308,6 +312,8 @@ function main(): void {
       const debug = new DebugTrace(message.bootstrap.debug);
       const aiTrace = message.bootstrap.aiTrace ? new AiTraceRecorder(processSecrets.redact) : undefined;
       const emit = (outbound: WorkerToMain): void => {
+        // The scheduler settles the interrupted unit as a crash. Only disposal errors still count.
+        if (crashed && outbound.type !== 'shutdown-done') return;
         // Output written without a final newline is still held; it leaves
         // before the message that starts the next pair (a serial member's
         // line must not land on the member after it), ends the test, the
@@ -333,7 +339,7 @@ function main(): void {
         });
       };
       worker = new TargetWorker(
-        { emit, fatal, finished: () => exitAfterFlush(0) },
+        { emit, fatal, finished: () => exitAfterFlush(crashed ? 1 : 0) },
         () => bootstrap(message.bootstrap, debug, aiTrace),
       );
       worker.start();
@@ -353,6 +359,7 @@ function main(): void {
       return;
     }
 
+    if (crashed && message.type === 'run-unit') return;
     worker?.handle(message);
   });
 }
