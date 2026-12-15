@@ -466,7 +466,7 @@ test('fails in a fixture teardown', async ({ paused }) => { void paused; });
     ]);
   }, 60_000);
 
-  it('refuses a pause inside an expect.poll read, on a locator, or on a frame, without asking the hook', async () => {
+  it('refuses a pause inside an expect.poll read, without asking the hook', async () => {
     const held: HeldStep[] = [];
     const { outcome, project } = await runProjectWithConfigFile(
       {
@@ -478,23 +478,10 @@ test('pauses in a poll read', async ({ screen }) => {
     return 1;
   }, { timeout: 300 }).toBe(1);
 });
-
-test('pauses on a locator', async ({ screen }) => {
-  const locator = screen.getByRole('button', { name: 'Submit' }) as unknown as { pause(): Promise<void> };
-  await locator.pause();
-});
-
-test('pauses on a frame', async ({ screen }) => {
-  await (screen as unknown as { frame(): typeof screen }).frame().pause();
-});
 `,
       },
       {
-        configSource: workerFakeConfigSource(1).replace(
-          'createFakeEngine({ storage: true })',
-          // Screen members such as `frame()` need an engine that declares screens.
-          'createFakeEngine({ storage: true, gadget: true, screens: {} })',
-        ),
+        configSource: workerFakeConfigSource(1),
         runOptions: { hold: { ask: async (step) => void held.push(step), steps: false } },
       },
     );
@@ -503,16 +490,6 @@ test('pauses on a frame', async ({ screen }) => {
     expect(resultByTitle(outcome, 'pauses in a poll read').attempts[0]?.error).toMatchObject({
       code: 'ASSERTION_FAILED',
       message: expect.stringContaining('last: screen.pause() was called inside another step (an onAction hook or a project tool), an expect.poll read, or a toPass block'),
-    });
-    expect(resultByTitle(outcome, 'pauses on a locator').attempts[0]?.error).toMatchObject({
-      code: 'INVALID_ARGUMENT',
-      message: "you can't call pause() on a locator or a frame, since a pause stops the whole test; call screen.pause()",
-      source: { file: 'tests/refused.e2e.ts', line: 12 },
-    });
-    expect(resultByTitle(outcome, 'pauses on a frame').attempts[0]?.error).toMatchObject({
-      code: 'INVALID_ARGUMENT',
-      message: "you can't call pause() on a locator or a frame, since a pause stops the whole test; call screen.pause()",
-      source: { file: 'tests/refused.e2e.ts', line: 16 },
     });
     expect(held).toEqual([]);
   }, 60_000);

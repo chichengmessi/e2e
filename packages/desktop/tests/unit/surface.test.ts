@@ -939,7 +939,7 @@ describe('DesktopSurface: reading', () => {
     expect(await gone(fake.pid)).toBe(true);
     await expect(surface.screens({ ...operation(), screenId: FIRST_SCREEN })).rejects.toMatchObject({ code: 'INVALID_STATE', retryable: false });
     await expect(surface.activateScreen(FIRST_SCREEN, operation())).rejects.toMatchObject({ code: 'INVALID_STATE' });
-    await expect(surface.screens(operation())).resolves.toEqual([]);
+    await expect(surface.screens(operation())).resolves.toMatchObject({ screens: [] });
   });
 
   it('takes a process whose start time changed as the app quit, as when another process took its id, and kills nothing', async () => {
@@ -949,7 +949,7 @@ describe('DesktopSurface: reading', () => {
     fake.startTimes.set(pid, 42);
     fake.carriers.delete(pid);
     await expect(surface.locate(testId('nowhere'), operation())).rejects.toMatchObject({ code: 'INVALID_STATE', message: expect.stringMatching(/quit/) });
-    await expect(surface.screens({ signal, timeoutMs: 5_000 })).resolves.toEqual([]);
+    await expect(surface.screens({ signal, timeoutMs: 5_000 })).resolves.toMatchObject({ screens: [] });
     await surface.close(signal, 5_000);
     expect(await gone(pid, 300)).toBe(false);
   });
@@ -1034,11 +1034,11 @@ describe('DesktopSurface: reading', () => {
 
   it("reads a window's title from the driver's list, and lists the app's windows", async () => {
     const { surface } = await launched({ listWindows: [windows(() => [{ id: 'w-mine', title: 'Spike Form', is_focused: true }]), windows(() => [{ id: 'w-mine', title: 'Spike Form', is_focused: true }, { id: 'w-prefs', title: 'Preferences' }, { id: 'w-untitled' }])] }, { observe: false });
-    expect(await surface.screens({ signal, timeoutMs: 5_000 })).toMatchObject([
-      { id: 'w-mine', title: 'Spike Form', focused: true },
-      { id: 'w-prefs', title: 'Preferences', focused: false },
-      { id: 'w-untitled', title: '', focused: false },
-    ]);
+    expect(await surface.screens({ signal, timeoutMs: 5_000 })).toMatchObject({ activeId: 'w-mine', screens: [
+      { id: 'w-mine', title: 'Spike Form' },
+      { id: 'w-prefs', title: 'Preferences' },
+      { id: 'w-untitled', title: '' },
+    ] });
   });
 
   it('drops the identities of a window once the app no longer lists it', async () => {
@@ -1133,12 +1133,12 @@ describe('DesktopSurface: reading', () => {
 describe('DesktopSurface: windows', () => {
   it('reads only the window a test made active, whichever has focus, and marks it in the list', async () => {
     const { surface, fake } = await launched({ listWindows: [windows(() => [{ id: 'w-mine', title: 'Mine', is_focused: true }, { id: 'w-panel', title: 'Panel', is_focused: false }])] });
-    expect(await surface.screens({ signal, timeoutMs: 5_000 })).toMatchObject([{ id: 'w-mine', title: 'Mine', focused: true }, { id: 'w-panel', title: 'Panel', focused: false }]);
+    expect(await surface.screens({ signal, timeoutMs: 5_000 })).toMatchObject({ activeId: 'w-mine', screens: [{ id: 'w-mine', title: 'Mine' }, { id: 'w-panel', title: 'Panel' }] });
     await expect(surface.activateWindow('w-gone', { signal, timeoutMs: 5_000 })).rejects.toMatchObject({ code: 'NOT_ACTIONABLE', message: expect.stringMatching(/has closed/) });
     await surface.activateWindow('w-panel', { signal, timeoutMs: 5_000 });
     await surface.observe(operation(), undefined);
     expect(last(fake, 'snapshot')).toMatchObject({ windowId: 'w-panel' });
-    expect(await surface.screens({ signal, timeoutMs: 5_000 })).toMatchObject([{ id: 'w-mine', title: 'Mine', focused: false }, { id: 'w-panel', title: 'Panel', focused: true }]);
+    expect(await surface.screens({ signal, timeoutMs: 5_000 })).toMatchObject({ activeId: 'w-panel', screens: [{ id: 'w-mine', title: 'Mine' }, { id: 'w-panel', title: 'Panel' }] });
     await surface.activateWindow('w-mine', { signal, timeoutMs: 5_000 });
     await surface.observe(operation(), undefined);
     expect(last(fake, 'snapshot')).toMatchObject({ windowId: 'w-mine' });
@@ -1164,7 +1164,7 @@ describe('DesktopSurface: windows', () => {
     await surface.activateWindow('w-panel', { signal, timeoutMs: 5_000 });
     await surface.locate(testId('nowhere'), operation());
     expect(last(fake, 'snapshot')).toMatchObject({ windowId: 'w-mine' });
-    expect(await surface.screens({ signal, timeoutMs: 5_000 })).toMatchObject([{ id: 'w-mine', title: '', focused: true }]);
+    expect(await surface.screens({ signal, timeoutMs: 5_000 })).toMatchObject({ activeId: 'w-mine', screens: [{ id: 'w-mine', title: '' }] });
     await surface.pressKey('Enter', operation());
     expect(last(fake, 'press')).toMatchObject({ windowId: 'w-mine' });
   });
@@ -1176,7 +1176,7 @@ describe('DesktopSurface: closing screens', () => {
 
   it('closes a window through its handle, and leaves one that already closed alone', async () => {
     const { surface, fake } = await launched({ listWindows: [windows(() => [mine, panel])], closeWindow: [ok({}), failure('WINDOW_NOT_FOUND', 'not_delivered', 'the app has no window')] });
-    const controls = (await surface.screens(operation()))[1]!;
+    const controls = (await surface.screens(operation())).screens[1]!;
     await surface.closeScreen(controls.id, operation());
     expect(fake.of('closeWindow').map((call) => call.args)).toEqual([[fake.pid, 'w-panel']]);
     await surface.closeScreen(controls.id, operation());

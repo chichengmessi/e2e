@@ -32,7 +32,7 @@ async function logging() {
 describe('bidi app log', () => {
   it('declares console entries and uncaught errors', async () => {
     const worker = await startedWorker(fakeBrowser());
-    const handle = await worker.open(listening());
+    const handle = await worker.launch(listening());
     expect(handle.logs).toBe(true);
     expect(handle.errors).toBe(true);
   });

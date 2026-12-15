@@ -27,7 +27,7 @@ import {
   type TestHook,
 } from '../collect/registry.ts';
 import type { TestTargetPair } from '../collect/select.ts';
-import type { RunError } from '@e2e-dev/core/lib/run/records';
+import type { RunError } from './records.ts';
 
 /** The test module a realm imports: the project-relative path its results carry, and where it is on disk. */
 export type FileRef = Pick<CollectedFile, 'file' | 'absolutePath'>;

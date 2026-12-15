@@ -5,8 +5,11 @@
  * Without `e2e` installed, `bidi()` still loads and `test` throws when used.
  */
 
-import type { BidiFixtures } from './fixtures.ts';
+import type { ContextFixtures } from 'e2e';
+import type { BidiContext } from './fixtures.ts';
 import { runnerTest } from './runner-test.ts';
+
+export type BidiFixtures = ContextFixtures<BidiContext>;
 
 export * from './engine-entry.ts';
 /** The engine factory as the default export: what `e2e mcp` calls when `open_session` names this package as its `engine`. */

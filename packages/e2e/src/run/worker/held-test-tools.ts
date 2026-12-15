@@ -1,21 +1,18 @@
 import path from 'node:path';
 import { GRAMMAR_TOOL_NAMES } from '@e2e-dev/core/lib/agent/action-names';
-import { validateParams } from '@e2e-dev/core/lib/agent/act-validation';
+import { createActionSession } from '@e2e-dev/core/lib/agent/action-session';
 import { loadAiSdkIfInstalled } from '@e2e-dev/core/lib/agent/ai-sdk';
-import type { StepExecutorContext } from '@e2e-dev/core/lib/agent/executor';
 import type { AgentContext } from '@e2e-dev/core/lib/agent/invocation';
 import { OperationQueue } from '@e2e-dev/core/lib/internal/operation-queue';
-import { executorRedactors } from '@e2e-dev/core/lib/agent/redaction';
 import type { ScreenPresenter } from '@e2e-dev/core/lib/agent/screen-update';
-import { createStepExecution } from '@e2e-dev/core/lib/agent/step-execution';
 import { resolveAgentTools } from '@e2e-dev/core/lib/config/agent';
-import type { ResolvedTarget } from '@e2e-dev/core/lib/config/resolve';
+import type { ResolvedTarget } from '../../config/project.ts';
 import { classifyError, ConfigurationError, errorMessage, InfrastructureError } from '@e2e-dev/core/lib/internal/errors';
 import { abortError, cancelledError, Deadline, withAbort, withTimeout } from '@e2e-dev/core/lib/internal/time';
 import { LocatorEngine } from '@e2e-dev/core/lib/locator/engine';
 import { createAttemptArtifacts, writeScreenshot, type AttemptArtifacts } from '@e2e-dev/core/lib/run/artifacts';
 import { AttemptBudget } from '@e2e-dev/core/lib/run/budget';
-import { createEngineMembers } from '@e2e-dev/core/lib/run/fixtures';
+import { createEngineMembers } from '@e2e-dev/core/lib/run/client';
 import { outputLayout } from '@e2e-dev/core/lib/run/output';
 import { sessionRecordings } from '@e2e-dev/core/lib/run/recordings';
 import { StepRecorder } from '@e2e-dev/core/lib/run/steps';
@@ -386,30 +383,6 @@ export class HeldTestTools {
       engine,
       steps: new StepRecorder(this.attemptId, { redact }),
     };
-    const agent = config.agent;
-    const { projected, secrets } = validateParams(sessionSecretParams(config), 'session', config);
-    const { accounting, bindings } = createStepExecution(runtime, {
-      accounting: {
-        api: 'attachment',
-        timeoutMs: 0,
-        maxActions: Number.POSITIVE_INFINITY,
-        maxModelCalls: 0,
-        contextBytes: 0,
-        callSignal: () => budget.signal,
-      },
-      observation: {
-        pixelsAllowed: true,
-        maxObservationBytes: agent.maxObservationBytes,
-        maxInputTokens: agent.maxInputTokens,
-      },
-      actions: {
-        instruction: '',
-        params: projected,
-        secrets,
-        trace: () => undefined,
-      },
-    });
-
     let screenshots: AttemptArtifacts | undefined;
     // `run_code`'s attempt: the held test's session, with what the engine adds to `context` over it as a standalone
     // session's code gets it. Built on the first call and kept for the attachment, as a standalone session keeps its own,
@@ -427,34 +400,14 @@ export class HeldTestTools {
         agentRuntime: { ...runtime, engine: members.engine, steps },
         budget: statementBudget,
         session,
-        engineAliases: () => members.aliases,
-        fixtures: { app: members.app, screen: members.context.screen, services: this.options.services, context: members.context },
+        client: { app: members.app, screen: members.context.screen, services: this.options.services, context: members.context },
       };
     };
     let codeAttempt: ReturnType<typeof buildCodeAttempt> | undefined;
-    const context: StepExecutorContext = {
-      step: {
-        kind: 'act',
-        index: 0,
-        instruction: '',
-        params: projected,
-        secrets: [...secrets.values()].map((secret) => ({
-          name: secret.name,
-          purpose: secret.purpose,
-        })),
-      },
-      attempt: runtime.attempt,
-      target: runtime.target,
-      get signal() {
-        return accounting.signal;
-      },
-      model: undefined,
-      providerOptions: undefined,
-      ledger: '',
-      agentContext: undefined,
-      ...bindings,
-      attachTranscript: () => undefined,
-      attachTurns: () => undefined,
+    const { context, accounting } = createActionSession(runtime, {
+      params: sessionSecretParams(config),
+      timeoutMs: 0,
+      callSignal: () => budget.signal,
       /** Keeps observed pixels as an artifact of the attachment. */
       attachScreenshot: async (pixels, label) => {
         screenshots ??= createAttemptArtifacts({
@@ -468,16 +421,15 @@ export class HeldTestTools {
 
         return id;
       },
-    };
-
-    executorRedactors.set(context, redact);
+    });
+    signal.addEventListener('abort', () => accounting.close(), { once: true });
 
     return createSessionCatalog({
       context,
       screen,
       locator: engine,
       session,
-      tools: runtime.withEngineTools(resolveAgentTools(agent.tools, this.options.services, `agents.${config.agentNames[0]}`), `agents.${config.agentNames[0]}`),
+      tools: runtime.withEngineTools(resolveAgentTools(config.agent.tools, this.options.services, `agents.${config.agentNames[0]}`), `agents.${config.agentNames[0]}`),
       redaction: { redact, redactCut },
       projectRoot: config.projectRoot,
       attemptDir: runtime.artifacts.dir,

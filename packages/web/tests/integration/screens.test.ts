@@ -21,11 +21,10 @@ import {
   type SemanticNode,
 } from '@e2e-dev/core/engine';
 import { createScreen, locatorInternals, type ScreenContext } from '@e2e-dev/core/lib/locator/screen';
-import type { Browser } from '../../src/browser.ts';
 import { screenMembers } from '../../src/page-members.ts';
 import type { WebScreen } from '../../src/index.ts';
 import type { PlaywrightSurface } from '../../src/surface.ts';
-import { appAt, browserOf, call, startWorker, testStep } from '../helpers/harness.ts';
+import { appAt, driverOf, call, startWorker, testStep, type Driver } from '../helpers/harness.ts';
 import type { WebWorker } from '../../src/worker.ts';
 
 const PAGES: Readonly<Record<string, string>> = {
@@ -113,7 +112,7 @@ describe('screens', () => {
 
   interface Opened {
     readonly handle: PlaywrightSurface;
-    readonly browser: Browser;
+    readonly browser: Driver;
     readonly members: (screen: string) => Members;
     /** The screens the trace was told an action left. */
     readonly traced: EngineSnapshot[];
@@ -125,7 +124,7 @@ describe('screens', () => {
   async function withHandle(body: (opened: Opened) => Promise<void>): Promise<void> {
     const traced: EngineSnapshot[] = [];
     const went: string[] = [];
-    const handle = await worker.open({
+    const handle = await worker.launch({
       signal: new AbortController().signal,
       traced: true,
       onEvent: (event) => {
@@ -137,7 +136,7 @@ describe('screens', () => {
       const step = testStep([], TIMEOUTS, screen);
       const own = screenMembers(handle, createScreen({} as ScreenContext), step);
       return {
-        url: own.url,
+        url: () => handle.screens.url(at(screen)),
         evaluate: own.evaluate,
         locator: (target) => {
           const internals = locatorInternals(own.locator(target));
@@ -148,13 +147,17 @@ describe('screens', () => {
     };
     try {
       await handle.navigate({ url: `${url}/opener` }, at(FIRST_SCREEN));
-      await body({ handle, traced, went, members, browser: browserOf(handle, [], TIMEOUTS) });
+      await body({ handle, traced, went, members, browser: driverOf(handle, [], TIMEOUTS) });
     } finally {
       await handle.dispose({ signal: AbortSignal.timeout(10_000) });
     }
   }
 
-  const list = (handle: PlaywrightSurface): Promise<readonly EngineScreen[]> => handle.screens.list(at());
+  const list = async (handle: PlaywrightSurface): Promise<readonly EngineScreen[]> => (await handle.screens.list(at())).screens;
+  const active = async (handle: PlaywrightSurface) => {
+    const { screens, activeId } = await handle.screens.list(at());
+    return screens.map(({ id }) => id === activeId);
+  };
   const focus = (handle: PlaywrightSurface, id: string): Promise<void> => handle.screens.focus({ id }, at());
   const close = (handle: PlaywrightSurface, id: string): Promise<void> => handle.screens.close({ id }, at());
 
@@ -178,11 +181,11 @@ describe('screens', () => {
   it('lists the tabs in opening order, with the one shown and the first', async () => {
     await withHandle(async ({ handle }) => {
       const [first] = await list(handle);
-      expect(await list(handle)).toEqual([{ id: first!.id, title: 'Opener', location: `${url}/opener`, focused: true, first: true }]);
+      expect(await list(handle)).toEqual([{ id: first!.id, title: 'Opener', location: `${url}/opener` }]);
       const popup = await openPopup(handle);
       expect(await list(handle)).toEqual([
-        { id: first!.id, title: 'Opener', location: `${url}/opener`, focused: true, first: true },
-        { id: popup.id, title: 'Popup', location: `${url}/popup`, focused: false, first: false },
+        { id: first!.id, title: 'Opener', location: `${url}/opener` },
+        { id: popup.id, title: 'Popup', location: `${url}/popup` },
       ]);
       expect(popup.id).not.toBe(first!.id);
     });
@@ -192,13 +195,13 @@ describe('screens', () => {
     await withHandle(async ({ handle }) => {
       const popup = await openPopup(handle);
       await focus(handle, popup.id);
-      expect((await list(handle)).map((screen) => screen.focused)).toEqual([false, true]);
+      expect(await active(handle)).toEqual([false, true]);
       expect((await handle.observe({}, at())).location).toBe(`${url}/popup`);
       const first = await handle.observe({}, at(FIRST_SCREEN));
       expect(first.location).toBe(`${url}/opener`);
       expect((await handle.locate(HEADING, at(FIRST_SCREEN))).map((node) => node.name)).toEqual(['Opener']);
       await tap(handle, COUNT, FIRST_SCREEN);
-      expect((await list(handle)).map((screen) => screen.focused)).toEqual([false, true]);
+      expect(await active(handle)).toEqual([false, true]);
     });
   });
 
@@ -241,7 +244,7 @@ describe('screens', () => {
       await handle.back(on);
       expect((await handle.observe({}, on)).location).toBe(`${url}/popup`);
 
-      expect((await list(handle)).map((screen) => screen.focused)).toEqual([true, false]);
+      expect(await active(handle)).toEqual([true, false]);
       expect((await handle.observe({}, at())).location).toBe(`${url}/opener`);
     });
   });
@@ -255,7 +258,7 @@ describe('screens', () => {
       const [onSecond] = await handle.locate(COUNT, second);
       const seenFirst = nodesOf(await handle.observe({}, first)).find((node) => node.name === 'Count')!;
       const seenSecond = nodesOf(await handle.observe({}, second)).find((node) => node.name === 'Count')!;
-      // The agent and the `browser` fixture name no screen: the tab shown, here the first.
+      // The agent and the context name no screen: the tab shown, here the first.
       const [onShown] = await handle.locate(COUNT, at());
       expect(new Set([onFirst!.ref.id, onSecond!.ref.id, seenFirst.ref.id, seenSecond.ref.id, onShown!.ref.id]).size).toBe(5);
 
@@ -337,7 +340,8 @@ describe('screens', () => {
       const popup = await openPopup(handle);
       const [opener] = await list(handle);
       await close(handle, FIRST_SCREEN);
-      expect(await list(handle)).toEqual([{ id: popup.id, title: 'Popup', location: `${url}/popup`, focused: true, first: false }]);
+      expect((await handle.screens.list(at())).primaryId).toBeUndefined();
+      expect(await list(handle)).toEqual([{ id: popup.id, title: 'Popup', location: `${url}/popup` }]);
       const closed = { code: 'ACTION_FAILED', message: 'the first screen, the one `screen` stays on, has closed; context.screens() lists the open ones' };
       await expect(handle.observe({}, at(FIRST_SCREEN))).rejects.toMatchObject(closed);
       expect((await handle.observe({}, at())).location).toBe(`${url}/popup`);
@@ -347,7 +351,7 @@ describe('screens', () => {
       expect(await list(handle)).toEqual([]);
       await handle.navigate({ url: `${url}/other` }, at(FIRST_SCREEN));
       const [reopened] = await list(handle);
-      expect(reopened).toMatchObject({ title: 'Other', focused: true, first: true });
+      expect(reopened).toMatchObject({ title: 'Other' });
       expect([opener!.id, popup.id]).not.toContain(reopened!.id);
       expect((await handle.observe({}, at(FIRST_SCREEN))).location).toBe(`${url}/other`);
     });
@@ -387,7 +391,7 @@ describe('screens', () => {
   it('a navigation of the tab shown stays that tab\'s when another tab is shown while it runs', async () => {
     await withHandle(async ({ handle, browser, went }) => {
       const popup = await openPopup(handle);
-      const going = browser.goto('/held');
+      const going = browser.shown.navigate('/held');
       await expect.poll(() => held.length, { timeout: 10_000 }).toBe(1);
       await focus(handle, popup.id);
       held.pop()!();
@@ -405,7 +409,7 @@ describe('screens', () => {
         await focus(handle, popup.id);
         await route.abort();
       });
-      await expect(browser.goto('/aborted')).rejects.toMatchObject({
+      await expect(browser.shown.navigate('/aborted')).rejects.toMatchObject({
         code: 'ACTION_FAILED',
         message: expect.stringContaining(`navigation failed: a route aborted the request for ${url}/aborted`),
       });
@@ -415,12 +419,15 @@ describe('screens', () => {
   it('screens.open gives a blank tab that is neither the focused one nor the first', async () => {
     await withHandle(async ({ handle, members }) => {
       const opened = await handle.screens.open!(at());
-      expect(opened).toMatchObject({ title: '', location: 'about:blank', focused: false, first: false });
-      expect((await list(handle)).map(({ focused, first }) => ({ focused, first }))).toEqual([{ focused: true, first: true }, { focused: false, first: false }]);
+      expect(opened).toMatchObject({ title: '', location: 'about:blank' });
+      const { primaryId, activeId, screens } = await handle.screens.list(at());
+      expect(primaryId).toBe(screens[0]!.id);
+      expect(activeId).toBe(primaryId);
+      expect(screens[1]).toEqual(opened);
       expect((await handle.observe({}, at())).location).toBe(`${url}/opener`);
       await handle.navigate({ url: '/other' }, at(opened.id));
       expect(await members(opened.id).url()).toBe(`${url}/other`);
-      expect((await list(handle)).map((screen) => screen.focused)).toEqual([true, false]);
+      expect(await active(handle)).toEqual([true, false]);
     });
   });
 
@@ -437,7 +444,7 @@ describe('screens', () => {
       const opened = await handle.screens.open!(at());
       await handle.navigate({ url: '/busy' }, at(opened.id));
       const listed = await handle.screens.list({ ...at(), timeoutMs: 10_000 });
-      expect(listed.map(({ title, location }) => ({ title, location }))).toEqual([{ title: 'Opener', location: `${url}/opener` }, { title: '', location: `${url}/busy` }]);
+      expect(listed.screens.map(({ title, location }) => ({ title, location }))).toEqual([{ title: 'Opener', location: `${url}/opener` }, { title: '', location: `${url}/busy` }]);
     });
   });
 
@@ -445,14 +452,14 @@ describe('screens', () => {
     await withHandle(async ({ handle, browser }) => {
       const popup = await openPopup(handle);
       await focus(handle, popup.id);
-      expect(await browser.url()).toBe(`${url}/popup`);
-      expect(browser.tabs().map((tab) => tab.isActive())).toEqual([false, true]);
+      expect(await browser.shown.url()).toBe(`${url}/popup`);
+      expect(await active(handle)).toEqual([false, true]);
       await focus(handle, FIRST_SCREEN);
-      expect(await browser.url()).toBe(`${url}/opener`);
+      expect(await browser.shown.url()).toBe(`${url}/opener`);
       await focus(handle, popup.id);
       await close(handle, popup.id);
-      expect(await browser.url()).toBe(`${url}/opener`);
-      expect(await list(handle)).toMatchObject([{ title: 'Opener', focused: true, first: true }]);
+      expect(await browser.shown.url()).toBe(`${url}/opener`);
+      expect(await list(handle)).toMatchObject([{ title: 'Opener' }]);
     });
   });
 
@@ -470,13 +477,13 @@ describe('screens', () => {
       await handle.navigate({ url: '/other' }, at(popup.id));
       expect(await screen.url()).toBe(`${url}/other`);
       expect(await members(FIRST_SCREEN).url()).toBe(`${url}/opener`);
-      expect(await browser.url()).toBe(`${url}/opener`);
-      expect((await list(handle)).map((each) => each.focused)).toEqual([true, false]);
+      expect(await browser.shown.url()).toBe(`${url}/opener`);
+      expect(await active(handle)).toEqual([true, false]);
 
       // The first screen's members stay on the first tab once the popup is the focused one.
       await focus(handle, popup.id);
       expect(await members(FIRST_SCREEN).evaluate('document.title')).toBe('Opener');
-      expect(await browser.evaluate('document.title')).toBe('Other');
+      expect(await browser.shown.evaluate('document.title')).toBe('Other');
     });
   });
 
@@ -528,7 +535,7 @@ describe('screens', () => {
       const [heading] = await handle.locate(HEADING, at(FIRST_SCREEN));
       await handle.openApp({ restart: true }, at());
       const after = await list(handle);
-      expect(after).toMatchObject([{ focused: true, first: true, location: `${url}/` }]);
+      expect(after).toMatchObject([{ location: `${url}/` }]);
       expect([before!.id, popup.id]).not.toContain(after[0]!.id);
       await handle.navigate({ url: `${url}/other` }, at(FIRST_SCREEN));
       expect((await handle.observe({}, at(FIRST_SCREEN))).location).toBe(`${url}/other`);

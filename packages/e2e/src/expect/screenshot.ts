@@ -16,7 +16,7 @@ import { describeExpression } from '@e2e-dev/core/lib/locator/expression';
 import type { ScreenContext } from '@e2e-dev/core/lib/locator/screen';
 import { writeNumberedArtifact } from '@e2e-dev/core/lib/run/artifacts';
 import type { ScreenshotContext } from '@e2e-dev/core/lib/run/screenshots';
-import type { ScreenExpectation, ScreenScreenshotOptions } from '../types/expect.ts';
+import type { ScreenExpectation, ScreenshotAssertionOptions } from '../types/expect.ts';
 import { parseScreenshotCall, type ScreenshotCall } from './screenshot-call.ts';
 import { screenshotCapturer, type Capture, type CapturedImage } from './screenshot-capture.ts';
 import { labelAmbiguous, withMessage } from './heading.ts';
@@ -39,24 +39,17 @@ interface Run {
   readonly capture: () => Promise<Capture>;
 }
 
-/** The `expect(screen, message?)` surface; a scoped screen (a frame) refuses, since its box is not known. */
+/** The `expect(screen, message?)` surface. */
 export function createScreenExpectation(
   context: ScreenContext,
-  scoped: boolean,
   message: string | undefined,
   negated = false,
 ): ScreenExpectation {
   return {
     get not() {
-      return createScreenExpectation(context, scoped, message, !negated);
+      return createScreenExpectation(context, message, !negated);
     },
-    toHaveScreenshot: (nameOrOptions?: string | ScreenScreenshotOptions, options?: ScreenScreenshotOptions) => {
-      if (scoped) {
-        return Promise.reject(new TestError(
-          'INVALID_ARGUMENT',
-          'toHaveScreenshot compares the whole screen or one locator; call it on screen, or on a locator inside the frame',
-        ));
-      }
+    toHaveScreenshot: (nameOrOptions?: string | ScreenshotAssertionOptions, options?: ScreenshotAssertionOptions) => {
       return expectScreenshot(context, undefined, negated, message, nameOrOptions, options);
     },
   };
@@ -72,8 +65,8 @@ export async function expectScreenshot(
   subject: LocatorExpression | undefined,
   negated: boolean,
   message: string | undefined,
-  nameOrOptions: string | ScreenScreenshotOptions | undefined,
-  maybeOptions: ScreenScreenshotOptions | undefined,
+  nameOrOptions: string | ScreenshotAssertionOptions | undefined,
+  maybeOptions: ScreenshotAssertionOptions | undefined,
 ): Promise<void> {
   const api = `expect.${negated ? 'not.' : ''}toHaveScreenshot`;
   const heading = withMessage(message, `${api} failed`);

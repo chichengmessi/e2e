@@ -645,10 +645,10 @@ describe('SessionTestLines', () => {
     expect(draft).not.toContain('agent.act');
   });
 
-  it('prints no line for a resize, naming the size to set with the engine fixture', async () => {
+  it('prints no line for a resize, naming the size to set with the context', async () => {
     const session = await harness({ screen: [save], matches: {} });
     await session.run('resize_viewport', { width: 390, height: 844 });
-    expect(session.lines.draft()).toContain("// resize_viewport: no test line: set 390x844 with the engine fixture's viewport call");
+    expect(session.lines.draft()).toContain("// resize_viewport: no test line: set 390x844 with the context's viewport method");
   });
 
   it('asks for a fixture the drafted lines call only inside a callback', async () => {
@@ -695,9 +695,9 @@ describe('SessionTestLines', () => {
     expect(draft).toContain("Import credentials from 'e2e'.");
   });
 
-  it("asks the draft's test body for an engine fixture a line only passes along", () => {
+  it("asks the draft's test body for context when a line only passes it along", () => {
     const drafted = (line: string): string => {
-      const lines = new SessionTestLines({ query: locateQuery, resolve: async () => [], redact: (text) => text, engineNames: ['context'] });
+      const lines = new SessionTestLines({ query: locateQuery, resolve: async () => [], redact: (text) => text });
       lines.ran([line]);
       return /async \(\{ ([^}]*) \}\)/.exec(lines.draft())?.[1] ?? '';
     };
@@ -716,7 +716,7 @@ describe('SessionTestLines', () => {
 
   it("asks the draft's test body for services, whether a line starts from them or only passes them along", () => {
     const drafted = (line: string): string => {
-      const lines = new SessionTestLines({ query: locateQuery, resolve: async () => [], redact: (text) => text, engineNames: ['context'] });
+      const lines = new SessionTestLines({ query: locateQuery, resolve: async () => [], redact: (text) => text });
       lines.ran([line]);
       return /async \(\{ ([^}]*) \}\)/.exec(lines.draft())?.[1] ?? '';
     };

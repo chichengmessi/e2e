@@ -83,22 +83,18 @@ interface ScreenEngineOptions {
   readonly observe?: () => void | Promise<void>;
   /** Captures the whole page; without it a `fullPage` capture is `UNSUPPORTED_CAPABILITY`. */
   readonly fullPage?: boolean;
-  /** Declares screens, which screen members such as `frame()` need. */
-  readonly screens?: boolean;
 }
 
 /** A fake engine whose screen is `current()`, recording every observe option it was asked for. */
 function screenEngine(
   current: () => ObservationPixels | undefined,
-  { tree = TREE, observe, fullPage = false, screens = false }: ScreenEngineOptions = {},
+  { tree = TREE, observe, fullPage = false }: ScreenEngineOptions = {},
 ): { fake: FakeEngineHandle; asked: EngineObserveOptions[] } {
   const asked: EngineObserveOptions[] = [];
   const fake = createFakeEngine({
     platform: 'web',
     tree,
-    gadget: true,
     ...(fullPage ? { fullPage: true } : {}),
-    ...(screens ? { screens: {} } : {}),
     ...(observe === undefined ? {} : { observe }),
     locate: (expression) => {
       if (expression.kind === 'query' && expression.query.kind === 'role') return [tree.children![0]!];
@@ -842,28 +838,6 @@ test('${title}', async ({ screen }) => {
       }
     },
     60_000,
-  );
-
-  it(
-    'refuses a screen scoped to a frame instead of comparing the whole viewport',
-    async () => {
-      const { fake, asked } = screenEngine(() => screenPng(WHITE, BLUE), { screens: true });
-      const test = `import { test, expect } from 'e2e';
-
-test('frame', async ({ screen }) => {
-  await screen.navigate('/');
-  await expect((screen as unknown as { frame(): typeof screen }).frame()).toHaveScreenshot('pay.png');
-});
-`;
-      const { outcome, project } = await runProject({ 'tests/frame.e2e.ts': test }, { appUrl: FAKE_APP_URL, config: fakeConfig(fake) });
-      try {
-        expect(attemptOf(outcome, 'frame').error).toMatchObject({ code: 'INVALID_ARGUMENT', message: expect.stringContaining('locator inside the frame') });
-        expect(asked).toEqual([]);
-      } finally {
-        project.cleanup();
-      }
-    },
-    30_000,
   );
 
   it.each([

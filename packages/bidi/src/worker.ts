@@ -1,9 +1,6 @@
 /**
- * The worker scope of the BiDi engine: one browser, launched in `start` and
- * shared by every handle `open` makes, each a user context of its own with
- * no cookies, storage, or tabs of another. The browser reports every user
- * context's events on its one connection; the worker routes each to the
- * handle whose user context or tab it names.
+ * One browser per runtime, with an isolated user context per launch.
+ * The shared connection routes events by user context or tab.
  */
 
 import path from 'node:path';
@@ -12,10 +9,11 @@ import {
   raceAbort,
   type EngineApp,
   type EngineDisposeOptions,
-  type EngineOpenOptions,
+  rejectUnknownOptions,
+  type EngineLaunchOptions,
   type EngineSessionHandle,
   type EngineStartOptions,
-  type EngineWorker,
+  type EngineRuntime,
   type ViewportSize,
 } from '@e2e-dev/core/engine';
 import type { Budget } from './budget.ts';
@@ -73,7 +71,7 @@ const OPTIONAL_EVENTS: readonly (readonly [string, ...string[]])[] = [
   ['network.fetchError', 'network.responseCompleted'],
 ];
 
-export class BidiWorker implements EngineWorker<BidiExtension> {
+export class BidiWorker implements EngineRuntime<BidiExtension> {
   private browser: LaunchedBrowser | undefined;
   private relaunching: Promise<void> | undefined;
   private stopListening: (() => void)[] = [];
@@ -99,12 +97,12 @@ export class BidiWorker implements EngineWorker<BidiExtension> {
     readonly app: EngineApp,
     readonly projectRoot: string,
     headed: boolean,
-    private readonly launch: (signal: AbortSignal) => Promise<LaunchedBrowser>,
+    private readonly spawn: (signal: AbortSignal) => Promise<LaunchedBrowser>,
   ) {
     this.foreground = new Foreground(options.browser === 'firefox', headed);
   }
 
-  /** Launches the worker's browser: the pinned build, installed first when `prepare` did not run here, or `executablePath`. */
+  /** Launches the worker's browser: the pinned build, installed first when `provision` did not run here, or `executablePath`. */
   static async start(options: ResolvedBidiOptions, start: EngineStartOptions<undefined>): Promise<BidiWorker> {
     const executable =
       options.executablePath !== undefined
@@ -134,7 +132,8 @@ export class BidiWorker implements EngineWorker<BidiExtension> {
   }
 
   /** Opens one handle over a fresh surface (`openSurface`). */
-  async open(options: EngineOpenOptions): Promise<EngineSessionHandle<BidiExtension>> {
+  async launch(options: EngineLaunchOptions): Promise<EngineSessionHandle<BidiExtension>> {
+    rejectUnknownOptions('bidi launch', options.overrides, []);
     return sessionHandle(await this.openSurface(options));
   }
 
@@ -143,7 +142,7 @@ export class BidiWorker implements EngineWorker<BidiExtension> {
    * that went away (it crashed, or its connection closed) is launched again
    * first; the handles it took down stay failed.
    */
-  async openSurface(options: EngineOpenOptions): Promise<BidiSurface> {
+  async openSurface(options: EngineLaunchOptions): Promise<BidiSurface> {
     if (this.disposed) throw invalidState('the worker has closed');
     if (options.basicAuth !== undefined) throw unsupported('a bidi() target sends no HTTP Basic credentials yet: remove app.basicAuth');
     await raceAbort(() => this.ensureRunning(), options.signal, 'relaunching the browser');
@@ -305,7 +304,7 @@ export class BidiWorker implements EngineWorker<BidiExtension> {
       // The user contexts of the browser that went away went with it.
       this.unremoved.clear();
       // The launch has its own timeout, and this bounds it as a whole.
-      await this.run(this.launch, AbortSignal.any([this.closing.signal, AbortSignal.timeout(LAUNCH_TIMEOUT_MS * 2)]));
+      await this.run(this.spawn, AbortSignal.any([this.closing.signal, AbortSignal.timeout(LAUNCH_TIMEOUT_MS * 2)]));
     })().finally(() => {
       this.relaunching = undefined;
     });

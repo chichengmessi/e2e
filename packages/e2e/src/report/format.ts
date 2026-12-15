@@ -9,7 +9,7 @@ import picocolors from 'picocolors';
 import type { CacheWrite } from '@e2e-dev/core/lib/cache/context';
 import { recordedText, sanitizeText, truncateUtf8 } from '@e2e-dev/core/lib/internal/errors';
 import { redactError } from '@e2e-dev/core/lib/run/secrecy';
-import type { ResultStatus } from '@e2e-dev/core/lib/run/records';
+import type { ResultStatus } from '../run/records.ts';
 import type { StepModelInfo, StepRecord } from '@e2e-dev/core/lib/run/steps';
 
 /** A picocolors instance; the reporter decides whether it emits color. */

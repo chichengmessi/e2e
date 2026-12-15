@@ -202,7 +202,7 @@ describe('BidiSurface handles', () => {
   });
 
   it('opens a plain handle', async () => {
-    const handle = await (await startedWorker(fakeBrowser())).open(listening());
+    const handle = await (await startedWorker(fakeBrowser())).launch(listening());
     expect(Object.getPrototypeOf(handle)).toBe(Object.prototype);
     await handle.dispose(cleanup);
   });
@@ -213,8 +213,6 @@ describe('BidiSurface handles', () => {
     const { members, metadata } = contextMembers(surface, steps, (url: string) => url);
     expect(Object.keys(members).toSorted()).toEqual(['clearCookies', 'cookies', 'onDialog', 'setCookies', 'setViewport']);
     expect({ ...metadata }).toEqual({ browser: surface.identity().name, version: surface.identity().version });
-    const brand = Symbol.for('e2e.expectation.v1');
-    expect(Reflect.has(members, brand)).toBe(false);
     await surface.dispose(cleanup);
   });
 
@@ -285,11 +283,11 @@ describe('BidiSurface handles', () => {
     const fake = fakeBrowser();
     const worker = await startedWorker(fake);
     fake.answers.set('browser.removeUserContext', () => ({ error: 'unknown error' }));
-    await (await worker.open(listening())).dispose(cleanup);
+    await (await worker.launch(listening())).dispose(cleanup);
     fake.answers.delete('browser.removeUserContext');
-    await (await worker.open(listening())).dispose(cleanup);
+    await (await worker.launch(listening())).dispose(cleanup);
     expect(fake.calls('browser.removeUserContext').map((each) => each.params['userContext'])).toEqual(['uc1', 'uc1', 'uc2']);
-    await (await worker.open(listening())).dispose(cleanup);
+    await (await worker.launch(listening())).dispose(cleanup);
     // Confirmed gone, it is not asked for again.
     expect(fake.calls('browser.removeUserContext').map((each) => each.params['userContext'])).toEqual(['uc1', 'uc1', 'uc2', 'uc3']);
   });
@@ -648,7 +646,7 @@ describe('BidiSurface handles', () => {
     expect(fake.calls('browsingContext.handleUserPrompt').map((each) => each.params['accept'])).toEqual([false]);
     // The next step runs as it would have.
     fake.answers.set('browsingContext.getTree', () => ({ result: { contexts: [{ url: 'http://app/' }] } }));
-    await expect(surface.listScreens(operation())).resolves.toHaveLength(1);
+    expect((await surface.listScreens(operation())).screens).toHaveLength(1);
 
     let release: () => void = () => undefined;
     surface.onDialog(async (dialog) => {

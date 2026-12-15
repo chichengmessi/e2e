@@ -4,20 +4,31 @@
  * (`open_session {test}`).
  */
 
-import { createAgentCacheContext } from '@e2e-dev/core/lib/cache/context';
+import { ContextRecordings } from '../run/context-recordings.ts';
+import { AttemptGuestSessions } from '../run/guests.ts';
+import { createLaunch } from '../run/test-launch.ts';
 import { storedRecordingsFor } from '@e2e-dev/core/lib/cache/rekeyed';
-import type { SerializedError } from '@e2e-dev/core/lib/internal/errors';
+import { classifyError, serializeError, type SerializedError } from '@e2e-dev/core/lib/internal/errors';
 import { Deadline } from '@e2e-dev/core/lib/internal/time';
 import { AttemptBudget } from '@e2e-dev/core/lib/run/budget';
 import { WrittenScreenshots } from '@e2e-dev/core/lib/run/screenshots';
-import { targetIdentity } from '@e2e-dev/core/lib/run/sessions';
-import { openSingleAttempt, type SingleAttempt, type StandaloneHostOptions } from '@e2e-dev/core/lib/run/standalone';
-import type { StandaloneAttempt, StandaloneSessionOptions } from '@e2e-dev/core/lib/run/standalone-attempt';
+import { replayIdentity } from '@e2e-dev/core/lib/run/sessions';
+import { startHost, type StandaloneHost, type StandaloneHostOptions } from '@e2e-dev/core/lib/run/standalone';
+import type { ResolvedConfig, ResolvedTarget } from '../config/project.ts';
+import { processSecrets } from '@e2e-dev/core/lib/run/secrecy';
+import { startDeclaredProcesses } from '../run/app-processes.ts';
+import type { AppProcesses } from '../run/managed-process.ts';
+import type { ProcessPool } from '../run/process-pool.ts';
+import { createFixtures, testScreenshots } from '../run/fixtures.ts';
+import type { AutomationSession, StandaloneSessionOptions } from '@e2e-dev/core/lib/run/automation-session';
 import { holdSecretRegistry } from '@e2e-dev/core/lib/secrets';
-import { TargetExecutor } from '../run/execute.ts';
 import { createStandaloneTestRun, type StandaloneTest, type StandaloneTestRun } from '../run/standalone-test.ts';
 
 export interface StandaloneAttemptOptions extends StandaloneHostOptions, StandaloneSessionOptions {
+  readonly env: NodeJS.ProcessEnv;
+  readonly processes?: ProcessPool | undefined;
+  readonly config: ResolvedConfig;
+  readonly target: ResolvedTarget;
   /**
    * The collected test the attempt runs (`open_session {test}`): the attempt
    * takes its identity, agent context, and replay cache, and exposes the run
@@ -27,7 +38,7 @@ export interface StandaloneAttemptOptions extends StandaloneHostOptions, Standal
 }
 
 /** MCP's attempt, with the test it runs when its options named one. */
-export interface OneShotAttempt extends StandaloneAttempt {
+export interface OneShotAttempt extends AutomationSession {
   readonly test: StandaloneTestRun | undefined;
 }
 
@@ -39,21 +50,35 @@ export interface OneShotAttempt extends StandaloneAttempt {
 export async function openStandaloneAttempt(options: StandaloneAttemptOptions): Promise<OneShotAttempt> {
   const { config, target, test } = options;
   const releaseRegistry = holdSecretRegistry(config);
-  let single: SingleAttempt<TargetExecutor>;
-  try {
-    single = await openSingleAttempt(options, options, {
-      engine: (engineOptions) => new TargetExecutor({ ...engineOptions, isolated: false }),
-      identity: (attemptId) => ({
-        testId: test?.pair.test.id ?? `session:${target.name}`,
-        segments: ['mcp', `${target.name}-${attemptId}`],
-      }),
-    });
-  } catch (cause) {
+  let processes: AppProcesses | undefined;
+  let host: StandaloneHost | undefined;
+  let attempt: AutomationSession | undefined;
+  let guests: AttemptGuestSessions | undefined;
+  const errors: SerializedError[] = [];
+  const finish = async (): Promise<SerializedError[]> => {
+    const failure = (cause: unknown) => errors.push(serializeError(classifyError(cause), { phase: 'cleanup', projectRoot: config.projectRoot, redact: processSecrets.redact }));
+    try {
+      if (guests) for (const cause of await guests.settle('passed')) failure(cause);
+    } catch (cause) { failure(cause); }
+    try { if (attempt) errors.push(...await attempt.close()); } catch (cause) { failure(cause); }
+    try { if (host) errors.push(...await host.close()); } catch (cause) { failure(cause); }
+    try { await processes?.stop(failure); } catch (cause) { failure(cause); }
+    guests?.[Symbol.dispose]();
     releaseRegistry();
-    throw cause;
-  }
+    return errors;
+  };
   try {
-    const { attempt } = single;
+    host = await startHost({
+      ...options,
+      beforeStart: async (signal, debug) => {
+        processes = await startDeclaredProcesses([target], config.projectRoot, {
+          ci: config.ci, env: options.env,
+          notice: (message) => options.notice?.('app', processSecrets.redact(message)),
+          commandExited: (_targets, cause) => options.notice?.('app', processSecrets.redact(cause.message), 'warning'),
+        }, signal, debug, { services: options.services, pool: options.processes });
+      },
+    }, (id) => ({ testId: test?.pair.test.id ?? `session:${target.name}`, segments: ['mcp', `${target.name}-${id}`] }));
+    attempt = await host.openSession(options);
     let testRun: StandaloneTestRun | undefined;
     if (test !== undefined) {
       // The test's fixtures have a budget of their own, so a body its timeout
@@ -63,43 +88,48 @@ export async function openStandaloneAttempt(options: StandaloneAttemptOptions): 
       // session wrote is compared against in the next, as the next run would.
       // Its agent steps read the test's title, as they do in a run.
       const testBudget = new AttemptBudget(attempt.signal, new Deadline(test.pair.options.timeout));
-      const cache = createAgentCacheContext({
+      const recordings = config.cache.mode === 'off' ? undefined : new ContextRecordings({
         cache: config.cache, projectRoot: config.projectRoot, projectId: config.projectId, testId: test.pair.test.id,
-        target: targetIdentity(target), attemptIndex: 0, recordings: storedRecordingsFor(config.cache),
+        target: replayIdentity(target), recordings: storedRecordingsFor(config.cache),
       });
-      const fixtures = attempt.fixturesForTest({
+      const cache = recordings?.cache();
+      guests = new AttemptGuestSessions(attempt.steps, attempt.artifacts, { keep: undefined, videoPrefix: '', cleanupTimeout: config.cleanupTimeout });
+      const environment = {
+        ...attempt.environment,
+        attempt: { ...attempt.environment.attempt, titlePath: test.pair.test.titlePath },
         budget: testBudget,
         agentContext: test.pair.options.agentContext,
         ...(cache === undefined ? {} : { cache }),
-        test: { file: test.pair.test.file, titlePath: test.pair.test.titlePath, writtenScreenshots: new WrittenScreenshots(attempt.artifactsDir) },
-      }, test.pair.test.titlePath);
+        screenshots: testScreenshots(config, test.pair, new WrittenScreenshots(attempt.artifactsDir), attempt.artifacts.sink),
+      };
+      const { fixtures } = createFixtures({
+        ...environment,
+        launch: createLaunch(environment, {
+          config, headed: options.headed, guests, recordings, engine: host.engine,
+          reserveHost: options.reserveHost,
+          onLaunchCleanup: (error) => errors.push(error),
+          notice: (message) => options.notice?.(target.name, message),
+        }),
+      });
       testRun = createStandaloneTestRun({
-        config, target, executor: single.engine, runId: attempt.runId, attemptId: attempt.attemptId,
+        config, target, settle: attempt.settle, services: attempt.client.services, runId: attempt.runId, attemptId: attempt.attemptId,
         session: attempt.session, steps: attempt.steps, budget: testBudget, fixtures,
-        artifacts: attempt.artifacts.sink, cache, signal: attempt.signal, redact: attempt.redact,
+        artifacts: attempt.artifacts.sink, guests, recordings, signal: attempt.signal, redact: attempt.redact,
       }, test);
     }
     let closing: Promise<readonly SerializedError[]> | undefined;
     const close = (): Promise<readonly SerializedError[]> => {
       closing ??= (async () => {
-        try {
-          const torn = (await testRun?.teardown()) ?? [];
-          // A test's `beforeAll` failure is a run error too, and was its outcome when the session opened.
-          const closed = (await single.close()).filter((error) => testRun === undefined || error.phase !== 'beforeAll');
-          return [...torn, ...closed];
-        } finally {
-          releaseRegistry();
-        }
+        const torn = await testRun?.teardown().catch((cause: unknown) => [
+          serializeError(classifyError(cause), { phase: 'cleanup', projectRoot: config.projectRoot, redact: processSecrets.redact }),
+        ]) ?? [];
+        return [...torn, ...await finish()];
       })();
       return closing;
     };
     return { ...attempt, test: testRun, close };
   } catch (cause) {
-    try {
-      await single.close();
-    } finally {
-      releaseRegistry();
-    }
+    for (const error of await finish()) options.notice?.(target.name, error.message, 'warning');
     throw cause;
   }
 }

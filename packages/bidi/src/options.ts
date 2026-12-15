@@ -58,7 +58,7 @@ export interface ResolvedBidiOptions {
   readonly settleMs: number;
 }
 
-const DEFAULT_VIEWPORT: ViewportSize = { width: 1280, height: 720 };
+export const DEFAULT_VIEWPORT: ViewportSize = { width: 1280, height: 720 };
 const DEFAULT_SETTLE_MS = 100;
 
 /**

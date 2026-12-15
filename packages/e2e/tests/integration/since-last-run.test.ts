@@ -464,7 +464,7 @@ export default {
 import { createFakeEngine, FAKE_APP } from '../../helpers/fake-engine.ts';
 
 const fake = createFakeEngine({ storage: true }).engine;
-const engine = { ...fake, async prepare() { if (process.env['SINCE_LAST_RUN_PREPARE'] === '1') throw new Error('prepare broke'); return {}; } };
+const engine = { ...fake, async provision() { if (process.env['SINCE_LAST_RUN_PREPARE'] === '1') throw new Error('prepare broke'); return {}; } };
 
 export default {
   tests: 'tests/**/*.e2e.ts',

@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, sym
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, expect, it } from 'vitest';
-import { resultSegment } from '@e2e-dev/core/lib/run/artifacts';
+import { resultSegment } from '../../src/run/result-paths.ts';
 import type { Report1Document } from '../../src/report/build.ts';
 import { assertValidReport } from '../helpers/report-schema.ts';
 import { createProject, type FixtureProject } from '../helpers/run-project.ts';

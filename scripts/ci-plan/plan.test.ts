@@ -126,13 +126,13 @@ test("runs the web engine's legs, the testbed, and the packages built on it for 
   });
 });
 
-test('runs every engine on the DOM package for the DOM package', () => {
-  const planned = plan('packages/dom/src/aria.ts');
-  assert.deepEqual(planned.suites, [...RUNNER, 'web', 'packages']);
-  assert.ok(planned.packages !== 'all');
-  for (const name of ['@e2e-dev/dom', '@e2e-dev/bidi', '@e2e-dev/electron', '@e2e-dev/kernel']) assert.ok(planned.packages.includes(name), name);
-  assert.ok(!planned.packages.includes('@e2e-dev/eas'));
-  assert.deepEqual({ ...jobs(planned), suites: [], packages: [] }, { suites: [], packages: [], ...NOTHING, testbed: true, bidiTestbed: true, install: true, electron: true });
+test('runs the DOM package and every runner job when the DOM matchers change', () => {
+  const runner = jobs(plan('packages/e2e/src/run/runner.ts'));
+  assert.ok(runner.packages !== 'all');
+  assert.deepEqual(jobs(plan('packages/dom/src/testing.ts')), {
+    ...runner,
+    packages: [...runner.packages, '@e2e-dev/dom'].toSorted(),
+  });
 });
 
 test('runs the desktop legs and the native jobs for the desktop engine, and no Rust-only job', () => {

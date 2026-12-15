@@ -6,43 +6,28 @@
 
 import {
   timeoutOption,
-  describePattern,
   EngineError,
-  assertScreenLocator,
-  type ScreenScope,
-  matchesText,
   pollCondition,
-  raceAbort,
   rejectUnknownOptions,
   TestError,
   toTextPattern,
-  urlMatches,
   waitDeadline,
-  withTimeout,
   type EngineCall,
   type EngineStepFactory,
-  type Locator,
   type ViewportSize,
 } from '@e2e-dev/core/engine';
 import { cookieMatchesUrl, cookieUrlsLabel, resolveCookieUrl, resolveCookieUrls, validateCookies } from './cookies.ts';
 import type { BrowserCookie } from './cookie-store.ts';
 import type { DialogHandler } from './dialogs.ts';
-import type { BidiExpectation, BidiContextMembers, BidiScreenMembers, BidiMetadata, Cookie, CookieFilter } from './fixtures.ts';
+import type { BidiContextMembers, BidiScreenMembers, BidiMetadata, Cookie, CookieFilter } from './fixtures.ts';
 import { isSize } from './options.ts';
 import type { BidiSurface } from './surface.ts';
-import type { Tab } from './tab.ts';
-import { urlPattern, describeExpectedUrl } from '@e2e-dev/dom';
+import { urlPattern } from '@e2e-dev/dom';
 
-/** One read of a matcher poll: whether the condition holds (undefined: nothing to read yet), and what was seen. */
+/** One read of a URL wait: whether the condition holds (undefined: nothing to read yet), and what was seen. */
 interface Sample {
   readonly matches: boolean | undefined;
   readonly observed: string;
-}
-
-/** What names one poll: the heading of its failure, and whether it is negated. */
-interface PollCall {
-  readonly name: string;
-  readonly negated: boolean;
 }
 
 type Options = { timeout?: number } | undefined;
@@ -58,15 +43,14 @@ function within(call: EngineCall, remaining: number): EngineCall {
   return { ...call, timeoutMs: Math.max(1, remaining) };
 }
 
-
 /** Polls `read` until it matches, or fails with the last read a little before the call's own timeout. */
-async function pollBrowser(call: EngineCall, what: PollCall, label: string, read: (remaining: number) => Promise<Sample>): Promise<void> {
+async function pollBrowser(call: EngineCall, name: string, label: string, read: (remaining: number) => Promise<Sample>): Promise<void> {
   const deadline = waitDeadline(call.timeoutMs);
   let last: Sample | undefined;
   await pollCondition({
     deadline,
     signal: call.signal,
-    negated: what.negated,
+    negated: false,
     evaluate: async () => {
       try {
         last = await read(deadline.remaining());
@@ -78,7 +62,7 @@ async function pollBrowser(call: EngineCall, what: PollCall, label: string, read
       return last.matches;
     },
     onTimeout: (cause) =>
-      new TestError('ASSERTION_FAILED', `${what.name} failed\nexpected: ${what.negated ? 'not ' : ''}${label}\nobserved: ${last?.observed ?? 'nothing'}`, cause === undefined ? undefined : { cause }),
+      new TestError('ASSERTION_FAILED', `${name} failed\nexpected: ${label}\nobserved: ${last?.observed ?? 'nothing'}`, cause === undefined ? undefined : { cause }),
   });
 }
 
@@ -89,82 +73,12 @@ export function waitForUrlStep(surface: BidiSurface, step: EngineStepFactory, re
     async (call, url, options) => {
       rejectUnknownOptions('screen.waitForURL', options, ['timeout']);
       const { matches, label } = urlPattern(toTextPattern(url), () => resolveUrl(''));
-      await pollBrowser(call, { name: 'screen.waitForURL', negated: false }, `URL ${label}`, async (remaining) => {
-        const current = await surface.currentUrl(surface.tabFor(call), within(call, remaining));
+      await pollBrowser(call, 'screen.waitForURL', `URL ${label}`, async (remaining) => {
+        const current = await surface.currentUrl(within(call, remaining));
         return { matches: matches(current), observed: `URL ${current}` };
       });
     },
   );
-}
-
-/**
- * `toHaveURL`, `toHaveTitle`, and `toHaveClass` over the tab each call
- * names through `expect(screen)`.
- */
-export function browserExpectation(surface: BidiSurface, step: EngineStepFactory, resolveUrl: (url: string) => string, screen: ScreenScope): (negated: boolean) => BidiExpectation {
-  /** The tab the call names: the screen's, or the one shown for a call that names none. */
-  const shown = (call: EngineCall): Tab => surface.tabFor(call);
-  /** Relative URLs and URL matching need the configured base; resolving the empty reference yields it, or raises `APP_URL_REQUIRED`. */
-  const baseHref = (): string => resolveUrl('');
-
-  const expectation = (negated: boolean): BidiExpectation => {
-    const prefix = `expect.${negated ? 'not.' : ''}`;
-    const what = (api: string): PollCall => ({ name: `${prefix}${api}`, negated });
-    const validate = (api: string, options: object | undefined, keys: readonly string[] = ['timeout']): void => rejectUnknownOptions(`${prefix}${api}`, options, keys);
-    return {
-      get not() {
-        return expectation(!negated);
-      },
-      toHaveURL: step<[expected: string | RegExp, options?: { ignoreCase?: boolean; timeout?: number }], void>(
-        { name: `${prefix}toHaveURL`, kind: 'assertion', label: (expected) => String(expected), timeout: (_expected, options) => timeoutOption(options) ?? 'assertion' },
-        async (call, expected, options) => {
-          validate('toHaveURL', options, ['ignoreCase', 'timeout']);
-          const ignoreCase = options?.ignoreCase;
-          if (ignoreCase !== undefined && typeof ignoreCase !== 'boolean') throw new TestError('INVALID_ARGUMENT', `${prefix}toHaveURL option ignoreCase must be a boolean`);
-          const target = baseHref();
-          await pollBrowser(call, what('toHaveURL'), `URL ${describeExpectedUrl(expected, target)}${ignoreCase === true ? ' (ignoring case)' : ''}`, async (remaining) => {
-            const url = await surface.currentUrl(shown(call), within(call, remaining));
-            return { matches: urlMatches(url, expected, target, ignoreCase), observed: `URL ${url}` };
-          });
-        },
-      ),
-      toHaveTitle: step<[expected: string | RegExp, options?: Options], void>(
-        { name: `${prefix}toHaveTitle`, kind: 'assertion', label: (expected) => String(expected), timeout: (_expected, options) => timeoutOption(options) ?? 'assertion' },
-        async (call, expected, options) => {
-          validate('toHaveTitle', options);
-          const pattern = toTextPattern(expected, { exact: true });
-          await pollBrowser(call, what('toHaveTitle'), `title ${describePattern(pattern)}`, async (remaining) => {
-            const title = await surface.titleOf(shown(call), within(call, remaining));
-            return { matches: matchesText(title, pattern), observed: `title ${JSON.stringify(title)}` };
-          });
-        },
-      ),
-      toHaveClass: step<[target: Locator, expected: string | RegExp, options?: Options], void>(
-        { name: `${prefix}toHaveClass`, kind: 'assertion', label: (_target, expected) => String(expected), timeout: (_target, _expected, options) => timeoutOption(options) ?? 'assertion' },
-        async (call, target, expected, options) => {
-          validate('toHaveClass', options);
-          assertScreenLocator(screen, target, 'expect(screen).toHaveClass');
-          const pattern = toTextPattern(expected, { exact: true });
-          await pollBrowser(call, what('toHaveClass'), `class ${describePattern(pattern)}`, async (remaining) => {
-            let value: string | null | undefined;
-            try {
-              // A locator read takes the action timeout; the poll's deadline and verifier abort signal are the tighter bounds.
-              value = await withTimeout(raceAbort(() => readClass(target), call.signal, 'class read'), remaining, () => new EngineError('OPERATION_TIMEOUT', 'class read timed out', { retryable: false }));
-            } catch (cause) {
-              if ((cause as { readonly code?: unknown }).code === 'LOCATOR_NOT_FOUND') return { matches: undefined, observed: 'no node' };
-              throw cause;
-            }
-            if (value === undefined) return { matches: undefined, observed: 'no node' };
-            // An absent attribute is no class list at all, which '' does not match.
-            if (value === null) return { matches: false, observed: 'no class attribute' };
-            return { matches: matchesText(value.trim().split(/\s+/).join(' '), pattern), observed: `class ${JSON.stringify(value)}` };
-          });
-        },
-      ),
-    };
-  };
-
-  return expectation;
 }
 
 /** Builds what a bidi handle adds over a context. */
@@ -249,16 +163,6 @@ export function contextMembers(surface: BidiSurface, step: EngineStepFactory, re
     },
   };
   return { members, metadata };
-}
-
-/**
- * The class attribute of one match, undefined while nothing matches. A read
- * waits for its match until the action timeout, so the poll samples absence
- * first: a node that never arrives stays an assertion failure.
- */
-async function readClass(target: Locator): Promise<string | null | undefined> {
-  if ((await target.count()) === 0) return undefined;
-  return target.getAttribute('class');
 }
 
 /** Where a cookie set for a URL applies: the URL's host, and its path up to the last slash. */

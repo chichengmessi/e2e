@@ -6,6 +6,7 @@
  * user gets.
  */
 
+import { builtExplore as explore } from '../helpers/built-explore.ts';
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -13,7 +14,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { defineTool } from '@e2e-dev/core/lib/agent/public';
 import type { ExecutorExtension, StepExecutor } from '@e2e-dev/core/lib/agent/executor';
 import { createProjectTools } from '@e2e-dev/core/lib/agent/default-agent';
-import { explore, type ExploreOptions, type ExploreOutcome } from '../../src/explore/index.ts';
+import type { ExploreOptions, ExploreOutcome } from '../../src/explore/index.ts';
 import { FINDING_TOOL_NAME } from '../../src/explore/executor.ts';
 import { defineService, type RunEvent } from '../../src/index.ts';
 import type { ModelInstance } from '@e2e-dev/core/lib/types';
@@ -29,11 +30,6 @@ import { createProject, type FixtureProject } from '../helpers/run-project.ts';
 import { web } from '@e2e-dev/web';
 import { z } from 'zod';
 
-// The session runs collect the project's own test files, which register
-// through the built package's `e2e` self-reference; the built explore shares
-// that registry. The specifier is non-literal so typechecking needs no build.
-const builtExploreModule = '../../dist/explore/index.js';
-const { explore: exploreBuilt } = (await import(builtExploreModule)) as typeof import('../../src/explore/index.ts');
 // `e2e/runner` as a caller imports it, from the build.
 const builtRunnerModule = '../../dist/runner.js';
 const { explore: publicExplore, run: publicRun } = (await import(builtRunnerModule)) as typeof import('../../src/runner.ts');
@@ -800,7 +796,7 @@ test('never runs under explore', async () => {
   });
 
   const exploreWithSession = (model: ModelInstance, session: string): Promise<ExploreOutcome> =>
-    exploreBuilt({
+    explore({
       cwd: project.dir,
       rawConfig: {
         targets: [{ name: 'web', engine: web(), app: { url: app.url } }] as never,
@@ -1123,7 +1119,7 @@ try {
 const token = '${TOKEN}';
 console.log(\`config console.log: \${token}\`);
 export default {
-  targets: [{ name: 'headless', engine: defineEngine({ name: 'noop', version: '1', platform: 'test', start: async () => ({ open: async () => ({ dispose: async () => {} }), dispose: async () => {} }) }) }],
+  targets: [{ name: 'headless', engine: defineEngine({ name: 'noop', version: '1', platform: 'test', start: async () => ({ launch: async () => ({ dispose: async () => {} }), dispose: async () => {} }) }) }],
   secrets: { apiToken: token },
   reporters: ['${reporter}'],
 };

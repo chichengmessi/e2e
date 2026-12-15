@@ -2,7 +2,7 @@
  * Native dialogs of one handle (alert, confirm, prompt, beforeunload), as
  * the web engine routes them: the newest handler a test registered answers
  * each one, and a dialog with none is dismissed, so a page never hangs on
- * one a test did not expect. Its failure goes to `EngineOpenOptions.onEvent`
+ * one a test did not expect. Its failure goes to `EngineLaunchOptions.onEvent`
  * as an `error` event at once, which core throws from the next step.
  */
 

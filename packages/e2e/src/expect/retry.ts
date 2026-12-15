@@ -4,7 +4,7 @@ import { checkIntervals } from '@e2e-dev/core/lib/config/validate';
 import { ConfigurationError, errorMessage, TestError } from '@e2e-dev/core/lib/internal/errors';
 import { isPlainObject, rejectUnknownKeys } from '@e2e-dev/core/lib/internal/options';
 import { abortError, cancelledError, Deadline, MAX_TIMER_MS, sleep, withAbort, withTimeout } from '@e2e-dev/core/lib/internal/time';
-import type { PublishedAttempt } from '@e2e-dev/core/lib/expect/attempt';
+import type { PublishedAttempt } from './attempt.ts';
 import { currentPollScope, pollRead, pollReadSignal } from '@e2e-dev/core/lib/expect/poll-scope';
 import { isRuntimeSkip } from '../internal/skip.ts';
 

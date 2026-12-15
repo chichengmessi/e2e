@@ -8,16 +8,16 @@
 
 import type { ModuleRegistration } from '../collect/registry.ts';
 import type { Selection, TestTargetPair } from '../collect/select.ts';
-import type { ResolvedConfig, ResolvedTarget } from '@e2e-dev/core/lib/config/resolve';
+import type { ResolvedConfig, ResolvedTarget } from '../config/project.ts';
 import { isAbandonedRejection } from '@e2e-dev/core/lib/internal/abandoned';
 import { classifyError, ConfigurationError, serializeError } from '@e2e-dev/core/lib/internal/errors';
 import type { DebugTrace } from '@e2e-dev/core/lib/internal/debug';
 import type { InMemoryAttempts } from './execute.ts';
-import type { SessionStore } from '@e2e-dev/core/lib/run/sessions';
+import type { SessionStore } from './sessions.ts';
 import type { SpawnUnitRunner, UnitRunner, UnitRunnerEvents } from './unit-runner.ts';
 import { pairKey } from './units.ts';
 import { copyServiceValues, type RunServices } from './services.ts';
-import type { MainToWorker, RunUnitMessage, WirePair } from './worker/protocol.ts';
+import type { MainToWorker, RunUnitMessage, WirePair, WorkerBootstrap } from './worker/protocol.ts';
 import { TargetWorker, type ResolvedUnitPairs, type TargetWorkerDeps } from './worker/session.ts';
 
 export interface InProcessRunnerOptions {
@@ -43,8 +43,9 @@ export interface InProcessRunnerOptions {
   readonly holdSteps: boolean;
   /** Started services from the runner. Each worker receives a copy of their values, the same as a worker process. */
   readonly services: Pick<RunServices, 'wire' | 'call'>;
+  readonly reserveHost: TargetWorkerDeps['reserveHost'];
   /** The entry of what the target's engine prepared that the worker in `workerSlot` starts with; see `WorkerBootstrap.worker`. */
-  readonly workerFor: (targetName: string, workerSlot: number) => unknown;
+  readonly workerFor: (targetName: string, workerSlot: number) => WorkerBootstrap['worker'];
 }
 
 class InProcessRunner implements UnitRunner {
@@ -171,7 +172,6 @@ class InProcessRunner implements UnitRunner {
 
   private async bootstrap(): Promise<TargetWorkerDeps> {
     const { config } = this.options;
-    const worker = this.options.workerFor(this.targetName, this.workerSlot);
     const target = config.targets.find((candidate) => candidate.name === this.targetName);
     if (target === undefined) {
       throw new ConfigurationError('UNKNOWN_TARGET', `unknown target "${this.targetName}"`);
@@ -185,7 +185,8 @@ class InProcessRunner implements UnitRunner {
       rerunDir: this.options.rerunDir,
       headed: this.options.headed,
       workerSlot: this.workerSlot,
-      ...(worker === undefined ? {} : { worker }),
+      worker: this.options.workerFor(this.targetName, this.workerSlot),
+      reserveHost: this.options.reserveHost,
       isolated: false,
       debug: this.options.debug,
       holdSteps: this.options.holdSteps,

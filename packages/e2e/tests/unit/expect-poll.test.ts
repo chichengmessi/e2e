@@ -1,12 +1,12 @@
 import { describe, expect as vexpect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { currentAttempt, publishAttempt } from '@e2e-dev/core/lib/expect/attempt';
+import { currentAttempt, publishAttempt } from '../../src/expect/attempt.ts';
 import { expect as e2eExpect } from '../../src/expect/index.ts';
 import { currentPollScope, insidePollRead, pollLineage, pollRead, pollReadSignal, PollScope, runInPollScope } from '@e2e-dev/core/lib/expect/poll-scope';
 import { isAbandonedRejection } from '@e2e-dev/core/lib/internal/abandoned';
 import { pollScopesBrand } from '@e2e-dev/core/lib/internal/brands';
 import { realmSlot } from '@e2e-dev/core/lib/internal/realm-slot';
-import { SoftFailures } from '@e2e-dev/core/lib/expect/soft';
+import { SoftFailures } from '../../src/expect/soft.ts';
 import { DEFAULT_PASS_OPTIONS } from '@e2e-dev/core/lib/config/validate';
 import { ConfigurationError, TestError } from '@e2e-dev/core/lib/internal/errors';
 import { Deadline } from '@e2e-dev/core/lib/internal/time';

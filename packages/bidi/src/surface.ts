@@ -25,8 +25,9 @@ import {
   type EngineDisposeOptions,
   type EngineEvent,
   type EngineObserveOptions,
-  type EngineOpenOptions,
+  type EngineLaunchOptions,
   type EngineScreen,
+  type EngineScreenList,
   type EngineScreenshotOptions,
   type EngineSnapshot,
   type EngineStorageData,
@@ -120,7 +121,7 @@ export class BidiSurface implements EngineDisposable {
 
   constructor(
     private readonly worker: BidiWorker,
-    private readonly listeners: Pick<EngineOpenOptions, 'onEvent' | 'traced'>,
+    private readonly listeners: Pick<EngineLaunchOptions, 'onEvent' | 'traced'>,
   ) {
     this.viewport = worker.options.viewport;
     this.dialogs = new DialogRouter((error) => this.emit({ type: 'error', error }));
@@ -456,10 +457,13 @@ export class BidiSurface implements EngineDisposable {
 
   /** The caller's budget includes queue admission. The queue retains ownership of a dispatched mutation. */
   private mutate(call: EngineCall, label: string, work: (budget: Budget) => Promise<void>): Promise<void> {
-    return withBudget(call, label, (budget) => this.lifecycle.run(() => {
+    // Our deadline can fire before the caller's timer. A stalled first navigation must release its tab in either case.
+    const end = new AbortController();
+    const signal = AbortSignal.any([call.signal, end.signal]);
+    return withBudget({ ...call, signal }, label, (budget) => this.lifecycle.run(() => {
       budget.check();
       return work(budget);
-    }, call.signal));
+    }, signal)).finally(() => end.abort());
   }
 
   /** Activate the first tab or open the configured URL, keeping this user context on restart. */
@@ -530,10 +534,11 @@ export class BidiSurface implements EngineDisposable {
         const dropUncommitted = (): void => {
           if (tab.needsNavigation) this.tabs.drop(tab);
         };
-        if (tab.needsNavigation) call.signal.addEventListener('abort', dropUncommitted, { once: true });
+        const { signal } = budget.call;
+        if (tab.needsNavigation) signal.addEventListener('abort', dropUncommitted, { once: true });
         try {
           const navigate = () => budget.send(() => this.connection().send('browsingContext.navigate', { context: tab.context, url, wait }));
-          await (tab.needsNavigation ? raceAbort(navigate, call.signal, 'initial navigation') : navigate());
+          await (tab.needsNavigation ? raceAbort(navigate, signal, 'initial navigation') : navigate());
           budget.check();
           tab.needsNavigation = false;
         } catch (cause) {
@@ -543,7 +548,7 @@ export class BidiSurface implements EngineDisposable {
           }
           throw unreachable(cause);
         } finally {
-          call.signal.removeEventListener('abort', dropUncommitted);
+          signal.removeEventListener('abort', dropUncommitted);
         }
         tab.keyboard.reset();
         tab.mouse.reset();
@@ -799,11 +804,16 @@ export class BidiSurface implements EngineDisposable {
   }
 
   /** `screens.list`: the open tabs as screens, in the order they opened. A tab that closes while it is read is left out. */
-  async listScreens(call: EngineCall): Promise<readonly EngineScreen[]> {
+  async listScreens(call: EngineCall): Promise<EngineScreenList> {
     return await withBudget(call, 'screens', async () => {
-      const read = await Promise.all(this.tabs.open.map((tab) => this.describe(tab, call)));
+      const tabs = [...this.tabs.open];
+      const read = await Promise.all(tabs.map((tab) => this.describe(tab, call)));
       if (call.screenId !== undefined && !read.some(Boolean)) throw invalidState(NO_TAB_OPEN);
-      return read.filter((screen) => screen !== undefined);
+      return {
+        screens: read.filter((screen) => screen !== undefined),
+        primaryId: read[tabs.findIndex((tab) => this.tabs.isFirst(tab))]?.id,
+        activeId: read[tabs.findIndex((tab) => this.tabs.shown === tab)]?.id,
+      };
     });
   }
 
@@ -815,7 +825,7 @@ export class BidiSurface implements EngineDisposable {
       const said = this.readTitle(tab).catch((cause: unknown) => (isGone(cause) ? '' : Promise.reject(cause)));
       const [location, title] = await Promise.all([this.urlOf(tab), answerOr(said, Math.min(TITLE_MS, call.timeoutMs), '')]);
       if (tab.closed) return undefined;
-      return { id, title, location, focused: this.tabs.shown === tab, first: this.tabs.isFirst(tab) };
+      return { id, title, location };
     } catch (cause) {
       if (tab.closed || closedTab(cause)) return undefined;
       throw cause;
@@ -837,7 +847,7 @@ export class BidiSurface implements EngineDisposable {
     return await withBudget(call, 'new screen', async (budget) => {
       if (this.tabs.shown === undefined) throw invalidState(NO_TAB_OPEN);
       const tab = await this.newTab(this.generation, true, budget);
-      return { id: this.tabs.idOf(tab), title: '', location: 'about:blank', focused: this.tabs.shown === tab, first: this.tabs.isFirst(tab) };
+      return { id: this.tabs.idOf(tab), title: '', location: 'about:blank' };
     });
   }
 
@@ -855,8 +865,9 @@ export class BidiSurface implements EngineDisposable {
   }
 
   /** The title of the tab's document. */
-  async titleOf(tab: Tab, call: EngineCall): Promise<string> {
-    return await withBudget(call, 'title', () => this.readTitle(tab));
+  async currentTitle(call: EngineCall): Promise<string> {
+    if (!this.tabs.anyOpen) throw invalidState(NO_TAB_OPEN);
+    return await withBudget(call, 'title', () => this.readTitle(this.tabFor(call)));
   }
 
   private async readTitle(tab: Tab): Promise<string> {
@@ -865,8 +876,9 @@ export class BidiSurface implements EngineDisposable {
   }
 
   /** The URL the tab shows, within the call's budget. */
-  async currentUrl(tab: Tab, call: EngineCall): Promise<string> {
-    return await withBudget(call, 'url', () => this.urlOf(tab));
+  async currentUrl(call: EngineCall): Promise<string> {
+    if (!this.tabs.anyOpen) throw invalidState(NO_TAB_OPEN);
+    return await withBudget(call, 'url', () => this.urlOf(this.tabFor(call)));
   }
 
   /**

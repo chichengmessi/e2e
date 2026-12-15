@@ -7,16 +7,11 @@
  */
 
 import type { ActionOptions, App, Keyboard, WindowScreen } from '@e2e-dev/core';
-import type { EngineExtension, ScreenScope, Expectable, TestWindowContext, JsonValue, Locator, TextMatch } from '@e2e-dev/core/engine';
+import type { EngineExtensionOf, ScreenQueries, ContextBase, WindowScreens, JsonValue, Locator } from '@e2e-dev/core/engine';
 import type { DialogHandler } from './dialogs.ts';
 import type { BrowserName } from './install/index.ts';
 
-/** What a session on a `bidi()` target holds, typed for it. */
-export interface BidiFixtures {
-  readonly app: BidiApp;
-  readonly context: BidiContext;
-  readonly screen: BidiScreen;
-}
+
 
 /**
  * The app of a bidi target. `open()` activates the first tab or opens it at `app.url`.
@@ -29,7 +24,7 @@ export interface BidiApp extends App {
 }
 
 /** What a bidi target adds to each screen: the tab's page calls, its history, keys, and mouse, and its selector queries. */
-export interface BidiScreenMembers extends Expectable<BidiExpectation> {
+export interface BidiScreenMembers {
   /** Returns the tab's current URL. */
   url(): Promise<string>;
   /** Waits for this tab's URL to match: a string is a URL glob, resolved against the base URL. */
@@ -116,14 +111,14 @@ export interface BidiMetadata {
 }
 
 /** What a bidi handle's `extend` returns, as the `bidi()` engine's type carries it. */
-export type BidiExtension = EngineExtension<BidiContextMembers, BidiMetadata, {}, BidiScreenMembers, 'opens', BidiApp>;
+export type BidiExtension = EngineExtensionOf<BidiContext>;
 
 /**
  * `context` on a bidi target: the context's tabs, each a screen of its
  * own, and what the browser does, flat on it: `context.cookies()` and `context.setViewport()`.
  */
-export interface BidiContext extends TestWindowContext<BidiScreen, 'web', BidiMetadata>, BidiContextMembers {
-  readonly metadata: BidiMetadata;
+export interface BidiContext extends ContextBase<'web', BidiMetadata>, WindowScreens<BidiScreen>, BidiContextMembers {
+  readonly screen: BidiScreen;
   readonly app: BidiApp;
   /** Opens a tab of the context, blank or at `url`, sharing its cookies and storage. It does not become the active one, and `screen` stays the first. */
   newScreen(url?: string): Promise<BidiScreen>;
@@ -159,24 +154,13 @@ export interface CookieFilter {
   path?: string | RegExp;
 }
 
-/** The `expect(screen)` matchers. */
-export interface BidiExpectation {
-  /** Inverts the matcher. */
-  readonly not: BidiExpectation;
-  /** Waits for the current URL to match; `ignoreCase` compares a string case-insensitively and adds the `i` flag to a RegExp, `false` removes it. */
-  toHaveURL(expected: string | RegExp, options?: { ignoreCase?: boolean; timeout?: number }): Promise<void>;
-  /** Waits for the current title to match. */
-  toHaveTitle(expected: TextMatch, options?: ActionOptions): Promise<void>;
-  /** Waits for the target's `class` attribute to match: a string is the whole normalized class list, a RegExp is tested against it. */
-  toHaveClass(target: Locator, expected: TextMatch, options?: ActionOptions): Promise<void>;
-}
-
 /**
- * The screen scope `screen.frameLocator` returns. Every `Screen` query
- * answers from inside the frame, and `locator` and `frameLocator` follow it
+ * The query scope `screen.frameLocator` returns, and nothing that acts on
+ * the screen around the frame: tap, scroll, or read through a locator made
+ * here. Every `Screen` query answers from inside the frame, and `locator` and `frameLocator` follow it
  * in.
  */
-export interface FrameScreen extends ScreenScope {
+export interface FrameScreen extends ScreenQueries {
   /** Creates a CSS or XPath locator inside this frame. */
   locator(selector: string): Locator;
   /** Creates a screen query scope inside an iframe nested in this frame. */

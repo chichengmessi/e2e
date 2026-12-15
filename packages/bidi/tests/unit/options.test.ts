@@ -2,6 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { bidi } from '../../src/engine.ts';
 import { resolveOptions, type BidiOptions } from '../../src/options.ts';
 
+it('keeps default BiDi recordings and partitions non-default profiles', () => {
+  const viewport = { width: 1280, height: 720 };
+  expect(bidi().replayProfile?.()).toBeUndefined();
+  expect(bidi({ browser: 'chromium', viewport }).replayProfile?.()).toBeUndefined();
+  expect(bidi({ browser: 'firefox' }).replayProfile?.()).toEqual({ browser: 'firefox', viewport });
+  expect(bidi({ viewport: { ...viewport, width: 640 } }).replayProfile?.()).toMatchObject({ viewport: { width: 640 } });
+});
+
 describe('resolveOptions', () => {
   it('applies the defaults', () => {
     expect(resolveOptions({})).toEqual({ browser: 'chromium', args: [], viewport: { width: 1280, height: 720 }, testIdAttribute: 'data-testid', settleMs: 100 });

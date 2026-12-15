@@ -812,6 +812,9 @@ importers:
       '@e2e-dev/core':
         specifier: workspace:*
         version: link:../core
+      '@e2e-dev/dom':
+        specifier: workspace:*
+        version: link:../dom
       '@jridgewell/remapping':
         specifier: 2.3.5
         version: 2.3.5

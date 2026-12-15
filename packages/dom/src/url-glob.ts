@@ -51,20 +51,6 @@ export function urlPattern(expected: TextPattern, base: () => string): UrlPatter
 }
 
 /**
- * The expected URL as `toHaveURL` compares it: a string resolved against the
- * base, the way `urlMatches` resolves it, so it reads beside the absolute
- * observed URL. A string that does not parse, and a RegExp, print as written.
- */
-export function describeExpectedUrl(expected: string | RegExp, baseHref: string): string {
-  if (typeof expected !== 'string') return String(expected);
-  try {
-    return new URL(expected, baseHref).href;
-  } catch {
-    return expected;
-  }
-}
-
-/**
  * Whether a glob's first segment is in a scheme's place: it ends in `:` and
  * holds no `?` or `#`, so `login?next=https:` is a relative path whose query
  * holds a URL.

@@ -48,13 +48,13 @@ test.describe('cookies, saved sessions, and multi-context isolation', () => {
     expect(cookies).toContainEqual(expect.objectContaining({ name: 'bidi_session', value: 'ada', httpOnly: true }));
   });
 
-  test('isolates cookies and storage between user contexts via context.create', { sessions: ['ada'] }, async ({ screen, context }) => {
+  test('isolates cookies and storage between user contexts via launch', { sessions: ['ada'] }, async ({ screen, context, launch }) => {
     await screen.navigate('/cookies');
     await context.setCookies([{ name: 'owner', value: 'primary', url: await screen.url() }]);
     await screen.getByRole('button', 'Save storage').tap();
     await expect(screen.getByTestId('storage-dump')).toContainText('"bidi.note":"hello"');
 
-    const second = await context.create({ name: 'grace-user' });
+    const second = await launch({ name: 'grace-user' });
     try {
       await second.screen.navigate('/cookies');
       await expect(second.screen.getByTestId('storage-dump')).toHaveText('{}');
@@ -77,16 +77,16 @@ test.describe('cookies, saved sessions, and multi-context isolation', () => {
       await expect(screen.getByTestId('storage-dump')).toContainText('"bidi.note":"hello"');
       await expect(screen.getByTestId('storage-dump')).not.toContainText('ember');
     } finally {
-      await second.close();
+      await second.dispose();
     }
 
-    const restored = await context.create({ name: 'ada-restored', session: 'ada' });
+    const restored = await launch({ name: 'ada-restored', session: 'ada' });
     try {
       await restored.screen.navigate('/dashboard');
       await expect(restored.screen.getByRole('status', 'Greeting')).toHaveText('Welcome, ada');
       await expect(restored.screen.getByRole('status', 'Saved theme')).toHaveText('forest');
     } finally {
-      await restored.close();
+      await restored.dispose();
     }
   });
 });

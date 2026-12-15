@@ -107,6 +107,7 @@
     "@ai-sdk/provider": "4.0.40",
     "@clack/prompts": "1.9.0",
     "@e2e-dev/core": "workspace:*",
+    "@e2e-dev/dom": "workspace:*",
     "@jridgewell/remapping": "2.3.5",
     "@modelcontextprotocol/server": "2.5.0",
     "@oxc-project/runtime": "0.162.0",

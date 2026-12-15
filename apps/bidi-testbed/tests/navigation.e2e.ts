@@ -57,14 +57,14 @@ test.describe('navigation, history, matchers, and evaluate', () => {
     expect(await screen.title()).toBe('Updated BiDi Title');
 
     const badge = screen.getByTestId('status-badge');
-    await expect(screen).toHaveClass(badge, 'badge idle');
+    await expect(badge).toHaveClass('badge idle');
     await screen.getByRole('button', 'Activate badge').tap();
-    await expect(screen).toHaveClass(badge, 'badge active ready');
-    await expect(screen).toHaveClass(badge, /active/);
-    await expect(screen).not.toHaveClass(badge, /idle/);
+    await expect(badge).toHaveClass('badge active ready');
+    await expect(badge).toHaveClass(/active/);
+    await expect(badge).not.toHaveClass(/idle/);
 
     await screen.getByRole('button', 'Remove class attribute').tap();
-    await expect(screen).not.toHaveClass(badge, /badge/);
+    await expect(badge).not.toHaveClass(/badge/);
 
     const sum = await screen.evaluate<number, { a: number; b: number }>(
       '({ a, b }) => window.__bidiTest.add(a, b)',

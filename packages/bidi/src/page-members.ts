@@ -19,15 +19,15 @@ import {
   type EngineApp,
   type EngineCall,
   type EngineStepFactory,
-  type Expectable,
   type JsonValue,
   type LocatorExpression,
+  type ScreenQueries,
   type ScreenScope,
 } from '@e2e-dev/core/engine';
 import type { Budget } from './budget.ts';
 import { unsupported } from './errors.ts';
 import { decodeEvaluation, evaluationDeclaration, localValue, pageFunctionSource } from './evaluation.ts';
-import type { BidiExpectation, BidiKeyboard, BidiScreenMembers, FrameScreen } from './fixtures.ts';
+import type { BidiKeyboard, BidiScreenMembers, FrameScreen } from './fixtures.ts';
 import { hasKey } from './input.ts';
 import type { BidiSurface } from './surface.ts';
 import type { Tab } from './tab.ts';
@@ -44,8 +44,16 @@ function requireSelector(method: string, selector: unknown): string {
   return selector;
 }
 
+/** Reject unsupported options so a scoped query cannot silently match outside its container. */
+function selectorLocator(scope: ScreenQueries, method: string) {
+  return (selector: string, options?: unknown) => {
+    if (options !== undefined) throw new TestError('INVALID_LOCATOR', `${method}() takes no options on BiDi`);
+    return customLocator(scope, { kind: 'custom', type: 'selector', value: requireSelector(method, selector) });
+  };
+}
+
 /** The page members of one screen, on that screen's tab whichever one is shown: its page calls, history, mouse, and selector queries. */
-export function screenMembers(surface: BidiSurface, screen: ScreenScope, step: EngineStepFactory): Omit<BidiScreenMembers, 'keyboard' | 'waitForURL' | keyof Expectable<BidiExpectation>> {
+export function screenMembers(surface: BidiSurface, screen: ScreenScope, step: EngineStepFactory): Omit<BidiScreenMembers, 'url' | 'keyboard' | 'waitForURL'> {
   /** A history step of the call's tab: the navigation budget unless its options name one. */
   const history = (name: 'reload' | 'forward', run: (tab: Tab, call: EngineCall) => Promise<void>) =>
     step<[options?: Options], void>({ name: `screen.${name}`, timeout: (options) => timeoutOption(options) ?? 'navigation' }, async (call, options) => {
@@ -57,7 +65,6 @@ export function screenMembers(surface: BidiSurface, screen: ScreenScope, step: E
   };
   const mouse = <Args extends unknown[]>(name: string, send: (tab: Tab, budget: Budget, ...args: Args) => Promise<void>) => tabInput<Args>(surface, step, `mouse.${name}`, undefined, send);
   return {
-    url: currentUrl(surface, step, 'screen.url'),
     evaluate: evaluation(surface, step, 'screen.evaluate'),
     reload: history('reload', (tab, call) => surface.reload(tab, call)),
     forward: history('forward', (tab, call) => surface.traverse(tab, 1, call)),
@@ -74,14 +81,9 @@ export function screenMembers(surface: BidiSurface, screen: ScreenScope, step: E
       down: mouse<[]>('down', (tab, budget) => budget.send(() => tab.mouse.down())),
       up: mouse<[]>('up', (tab, budget) => budget.send(() => tab.mouse.up())),
     },
-    locator: (selector) => customLocator(screen, { kind: 'custom', type: 'selector', value: requireSelector('screen.locator', selector) }),
+    locator: selectorLocator(screen, 'screen.locator'),
     frameLocator: (selector) => frameScreen(screen, [requireSelector('screen.frameLocator', selector)]),
   };
-}
-
-/** A read of the URL of the tab the call names, recorded as `screen.url`. */
-function currentUrl(surface: BidiSurface, step: EngineStepFactory, api: string): () => Promise<string> {
-  return step({ name: api }, async (call) => await surface.currentUrl(surface.tabFor(call), call));
 }
 
 /** Trusted test code evaluated in the tab the call names, recorded as `api`: `screen.evaluate`, or `context.evaluate` for the shown tab. */
@@ -158,7 +160,7 @@ function frameScreen(screen: ScreenScope, frames: readonly string[]): FrameScree
     return wrapped;
   });
   return Object.assign(scoped, {
-    locator: (selector: string) => customLocator(scoped, { kind: 'custom', type: 'selector', value: requireSelector('locator', selector) }),
+    locator: selectorLocator(scoped, 'locator'),
     frameLocator: (selector: string) => frameScreen(screen, [...frames, requireSelector('frameLocator', selector)]),
   });
 }

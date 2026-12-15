@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { ImageTolerance } from '../internal/image.ts';
-import type { ArtifactSink } from './fixtures.ts';
+import type { ArtifactSink } from './client.ts';
 import { renderSnapshotPath } from '../config/snapshot-path.ts';
 
 /** Where one attempt keeps its screenshots, and how it names them. */
@@ -15,7 +15,7 @@ export interface ScreenshotContext {
   readonly file: (stem: string) => string;
   /** The test's title path, which names a screenshot the test does not name. */
   readonly titlePath: readonly string[];
-  /** The key of the context `context.create()` made (`MadeContexts`), when the screenshots are of one: it goes into the name of an unnamed screenshot, so none is a file of the test's own context, or of a context that had the name before. */
+  /** A named client's filesystem key keeps its unnamed screenshots separate. */
   readonly context?: string;
   /** `--update-snapshots`: a missing or different stored screenshot is written, and the matcher passes. */
   readonly update: boolean;

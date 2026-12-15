@@ -49,13 +49,14 @@ export class AttemptBudget {
   private current: Phase;
   private combined: { readonly reading: AbortSignal; readonly phase: AbortSignal; readonly signal: AbortSignal } | undefined;
 
-  constructor(signal: AbortSignal, deadline: Deadline) {
+  constructor(signal: AbortSignal, deadline: Deadline, private readonly parent?: AttemptBudget) {
     this.current = { signal, deadline };
   }
 
   /** The signal the running phase's operations abort with. */
   get signal(): AbortSignal {
-    const reading = pollReadSignal();
+    // A named client follows each new test phase as well as its own cancellation.
+    const reading = this.parent?.signal ?? pollReadSignal();
     const phase = this.phase.signal;
     if (reading === undefined) return phase;
     if (this.combined?.reading !== reading || this.combined.phase !== phase) {
@@ -66,7 +67,7 @@ export class AttemptBudget {
 
   /** The deadline the running phase's operations are capped by. */
   get deadline(): Deadline {
-    return this.phase.deadline;
+    return this.parent?.deadline ?? this.phase.deadline;
   }
 
   /** The running phase's deadline whoever asks: the clock `AttemptTimeout` keeps, also from a step its body left running. */
