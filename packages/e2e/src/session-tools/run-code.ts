@@ -213,7 +213,9 @@ async function runCode(options: RunCodeOptions, args: RunCodeArgs, signal: Abort
   const wait = (configured: number): number => args.timeout ?? Math.min(configured, RUN_CODE_TIMEOUT_MS);
   const restore = engine.setDefaultTimeouts({ action: wait(config.actionTimeout), assertion: wait(config.assertionTimeout), navigation: wait(config.timeout) });
   try {
-    const body = compile(args.code, Object.keys(own), Object.keys(aliases));
+    // Snippets written before the request fixture could declare their own request.
+    const names = Object.keys(own).filter((name) => name !== 'request');
+    const body = compile(args.code, names, ['request', ...Object.keys(aliases)]);
     // The code is left behind at a cancel, the timeout, or a stray error: it may never settle.
     const run = (): Promise<unknown> => {
       // Started here, under the cap: a call the code makes before its first await reads the budget at once, as `request` does, and would be bound by neither the cap nor the cancel.
@@ -380,8 +382,8 @@ const HEAD_LINES = 3;
 /**
  * The code as an async function of its scope. Strict, so an assignment to a
  * name it never declared throws and leaves nothing on the server's globals.
- * `names` are declared where the code runs; `outer` (the deprecated
- * fixtures the engine keeps) a block outside it, so the code may declare
+ * `names` are declared where the code runs; `outer` (request and the
+ * deprecated fixtures the engine keeps) a block outside it, so the code may declare
  * one, as `const browser = context`, without a clash.
  */
 function compile(code: string, names: readonly string[], outer: readonly string[] = []): (scope: Record<string, unknown>) => Promise<unknown> {
