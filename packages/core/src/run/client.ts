@@ -1,7 +1,7 @@
 /** Connect one engine session to the app, screens and agent that drive it. */
 
+import { createRequire } from 'node:module';
 import { BUILT_IN_AGENT, BUILT_IN_CAPABILITIES } from '../agent/agent-brand.ts';
-import { createAgentFixture } from '../agent/index.ts';
 import { prepareObservation, type NodeRedaction } from '../agent/observation.ts';
 import type { AgentContext, AgentSelection } from '../agent/invocation.ts';
 import type { ExecutorAttempt, StepExecutor } from '../agent/executor.ts';
@@ -290,7 +290,11 @@ export function createClient(environment: ClientEnvironment): Client {
     withEngineTools: (project, label) => withEngineTools(project, extension()?.agentTools, environment.target.engine.name, label),
   };
 
-  const agent = lazily(() => createAgentFixture(agentRuntime));
+  const agent = lazily(() => {
+    // A step must open before the method returns, even if the caller forgets to await it.
+    const { createAgentFixture } = createRequire(import.meta.url)('@e2e-dev/core/lib/agent/index') as typeof import('../agent/index.ts');
+    return createAgentFixture(agentRuntime);
+  });
   return {
     agentRuntime,
     get agent() { return agent(); },

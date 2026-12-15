@@ -551,8 +551,12 @@ export async function run(options: RunOptions = {}): Promise<RunOutcome> {
   const reserveStdoutFor = (reporters: readonly Reporter[]): void => {
     if (reporters.some((reporter) => builtinId(reporter) === 'json')) processOutput?.reserveStdout();
   };
+  let gitPending: Promise<GitInfo | undefined> | undefined;
   const loadConfig = async (): Promise<ResolvedRunConfig> => {
-    const config = await loadRunConfig(options, cwd, env, runCli, graph);
+    const config = await loadRunConfig(options, cwd, env, runCli, graph, (projectRoot) => {
+      // Overlap git detection with config compilation/import so it stays off the critical path.
+      gitPending = detectGit(projectRoot, env);
+    });
     // Before what the config printed while it loaded is released.
     reserveStdoutFor(config.reporters);
     registerStaticSecrets(config.allSecrets);
@@ -755,14 +759,13 @@ export async function run(options: RunOptions = {}): Promise<RunOutcome> {
   /**
    * Folds the run's file durations into the timings history. Advisory like
    * the history itself: a write that fails is a line on stderr, never a run
-   * error. Runs before the report is written, because an absent timings file
-   * falls back to the previous report as the history to merge into.
+   * error.
    */
-  const writeTimingsHistory = async (config: ResolvedRunConfig, document: Report1Document): Promise<void> => {
+  const writeTimingsHistory = async (config: ResolvedRunConfig, document: Report1Document, history: ReadonlyMap<string, number>): Promise<void> => {
     try {
       await writeTimings(document, {
         timingsPath: timingsPath(config),
-        reportPath: outputLayout(config.output).report,
+        history,
         projectRoot: config.projectRoot,
         targets: new Set(config.targets.map((target) => target.name)),
       });
@@ -840,6 +843,19 @@ export async function run(options: RunOptions = {}): Promise<RunOutcome> {
     }
   };
 
+  /** Read the previous report, if needed, before either write can replace it. */
+  const writeReports = async (config: ResolvedRunConfig, document: Report1Document): Promise<string | undefined> => {
+    const report = outputLayout(config.output).report;
+    const timings = timingsPath(config);
+    const history = await loadTimings(timings, report);
+    const [reportPath] = await Promise.all([
+      writeCanonicalReport(config, document),
+      timings === report ? undefined : writeTimingsHistory(config, document, history),
+    ]);
+    if (reportPath !== undefined) await writeWithReruns(config, document);
+    return reportPath;
+  };
+
   /**
    * Whether the run got as far as its tests. Only such a run writes into the
    * output directory: one that stopped before leaves the previous run's
@@ -855,10 +871,9 @@ export async function run(options: RunOptions = {}): Promise<RunOutcome> {
     // Only a failed write, itself a run error, forces a rebuild that records it.
     const document = buildRunReport(currentExitCode());
     const recorded = runErrors.length;
-    if (written !== undefined) await writeTimingsHistory(written, document);
-    const reportPath = written === undefined ? undefined : await writeCanonicalReport(written, document);
-    if (written !== undefined && reportPath !== undefined) await writeWithReruns(written, document);
-    const traces = written === undefined ? new Map<string, string>() : await writeTraces(written, document);
+    const [reportPath, traces] = written === undefined
+      ? [undefined, new Map<string, string>()] as const
+      : await Promise.all([writeReports(written, document), writeTraces(written, document)]);
     const exitCode = currentExitCode();
     const report = runErrors.length === recorded ? document : buildRunReport(exitCode);
     // Whether or not a test started: a run the filters left empty has still
@@ -932,7 +947,7 @@ export async function run(options: RunOptions = {}): Promise<RunOutcome> {
     return finish();
   }
   const config = loaded.config;
-  git = redactGit(await detectGit(config.projectRoot, env), redactStaticSecrets(config.allSecrets));
+  git = redactGit(await (gitPending ?? detectGit(config.projectRoot, env)), redactStaticSecrets(config.allSecrets));
 
   setSecretRegistry(config);
   // Several run agents have no one model to name; each step names its own.
@@ -1576,9 +1591,11 @@ async function loadRunConfig(
   env: NodeJS.ProcessEnv,
   cli: RunCliOverrides,
   graph?: string,
+  onProjectRoot?: (projectRoot: string) => void,
 ): Promise<ResolvedRunConfig> {
   validateRunOptions(options);
   if (options.rawConfig !== undefined) {
+    onProjectRoot?.(cwd);
     return resolveConfig(options.rawConfig, {
       projectRoot: cwd,
       ...(options.configPath === undefined ? {} : { configPath: options.configPath }),
@@ -1590,6 +1607,7 @@ async function loadRunConfig(
   // A run with no config file has nothing to run against: `targets` is
   // required, so resolving an empty config would only report that symptom.
   if (discovered.configPath === undefined) throw missingConfigError(cwd);
+  onProjectRoot?.(discovered.projectRoot);
   const raw = await loadConfigModule(discovered.configPath, { graph });
   return resolveConfig(raw, {
     projectRoot: discovered.projectRoot,

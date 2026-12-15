@@ -52,7 +52,7 @@ import { SessionStaging, type SessionStore } from './sessions.ts';
 import { isOwnStep, StepRecorder, type StepHoldRequest } from '@e2e-dev/core/lib/run/steps';
 import { reportProgress, type StepProgress } from './records.ts';
 import { holdAttemptSteps, readHeldScreen, type AttemptHolds, type HoldReads, type StepHold } from './step-hold.ts';
-import { HeldTestTools } from './worker/held-test-tools.ts';
+import type { HeldTestTools } from './worker/held-test-tools.ts';
 import { ModelAdapters } from '@e2e-dev/core/lib/run/model-adapters';
 import { videoDisposition, type AttemptRecordings, type RecordingSource } from './recording-modes.ts';
 import { EngineHost, type EngineHostOptions } from '@e2e-dev/core/lib/run/engine-host';
@@ -913,17 +913,21 @@ export class TargetExecutor implements SerialHost {
         }),
       });
       if (hold !== undefined) {
-        const tools = new HeldTestTools({
-          output: this.config.output,
-          runtime: { ...agentRuntime, artifacts: artifacts.sink },
-          runId: this.runId,
-          target: this.target,
-          headed: this.options.headed,
-          runRecordsVideo: video !== undefined,
-          notice,
-          services: this.services,
-        });
-        heldTools = tools;
+        const loadTools = async (): Promise<HeldTestTools> => {
+          const { HeldTestTools } = await import('./worker/held-test-tools.ts');
+          return heldTools ??= new HeldTestTools({
+            output: this.config.output,
+            runtime: { ...agentRuntime, artifacts: artifacts.sink },
+            runId: this.runId,
+            target: this.target,
+            headed: this.options.headed,
+            runRecordsVideo: video !== undefined,
+            notice,
+            services: this.services,
+          });
+        };
+        // Stepped runs must send the hold before a body that omitted await can cancel it.
+        if (hold.steps) await loadTools();
         const screens = {
           ledger: sessionLedger(session, this.config.allSecrets),
           maxBytes: this.config.limits.maxObservationBytes,
@@ -941,14 +945,14 @@ export class TargetExecutor implements SerialHost {
             repeat: pair.repeat,
             title: pair.test.titlePath.join(' › '),
           },
-          ask: (step, signal, readScreen) => hold.ask(
+          ask: async (step, signal, readScreen) => hold.ask(
             step,
             signal,
             {
               readScreen,
               readLogs: () => Promise.resolve(numberedAppLogLines(steps.all(), steps.appLog(), 'text').map(({ line }) => line)),
             },
-            tools,
+            heldTools ?? await loadTools(),
           ),
           readScreen: (signal: AbortSignal) => readHeldScreen(session, { signal, timeoutMs: this.config.actionTimeout, origin: 'test' }, screens),
         });

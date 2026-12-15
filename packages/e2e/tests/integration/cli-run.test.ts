@@ -8,7 +8,7 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -82,6 +82,55 @@ const openTimer = 'setInterval(() => {}, 60_000);\n';
 const test = (title: string, body = '') => `import { test } from 'e2e';\ntest('${title}', async ({ app }) => {\n  await app.open();\n  ${body}\n});\n`;
 
 describe('the run command through the CLI', () => {
+  it('leaves the engine stopped when beforeAll fails in a prewarmed worker', () => {
+    const ran = cli({
+      'e2e.config.ts': `
+        import { writeFileSync } from 'node:fs';
+        import { defineEngine } from 'e2e/engine';
+        const engine = defineEngine({
+          name: 'toy', version: '1.0.0', platform: 'web',
+          async start() {
+            writeFileSync('started', '');
+            return { launch: async () => ({ async dispose() {} }), async dispose() {} };
+          },
+        });
+        export default { targets: [{ engine }] };
+      `,
+      'tests/one.e2e.ts': `
+        import { test } from 'e2e';
+        test.beforeAll(() => { throw new Error('beforeAll failed'); });
+        test('never runs', async () => {});
+      `,
+    }, ['run']);
+    expect(ran.exitCode).not.toBe(0);
+    expect(ran.output).toContain('beforeAll failed');
+    expect(existsSync(path.join(ran.project.dir, 'started'))).toBe(false);
+  });
+
+  it('starts the worker with environment changes made by the runner config', () => {
+    const ran = cli({
+      'e2e.config.ts': fakeConfig() + "if (!process.send) process.env.E2E_PARENT_VALUE = 'configured';\n",
+      'tests/env.e2e.ts': test('environment', "if (process.env.E2E_PARENT_VALUE !== 'configured') throw new Error('stale worker environment');"),
+    }, ['run']);
+    expect(ran.exitCode, ran.output).toBe(0);
+  });
+
+  it('records an unawaited first agent call before the test returns', () => {
+    const ran = cli({
+      'e2e.config.ts': fakeConfig('{}', `
+  agents: { default: { executor: {
+    name: 'slow', version: '1',
+    async runStep() {
+      await new Promise(resolve => setTimeout(resolve, 250));
+      return { status: 'passed', summary: 'done' };
+    },
+  } } },`),
+      'tests/agent.e2e.ts': "import { test } from 'e2e';\ntest('unawaited', async ({ agent }) => { void agent.act('do something'); });\n",
+    }, ['run']);
+    expect(ran.exitCode, ran.output).toBe(1);
+    expect(reportOf(ran.project).run.results[0]?.attempts[0]?.error?.code).toBe('STEP_NOT_AWAITED');
+  });
+
   it('passes the destination reservations and overrides to a launch in a worker process', () => {
     const { project, exitCode, output } = cli({
       'e2e.config.ts': `import { defineEngine } from 'e2e/engine';
@@ -273,6 +322,22 @@ registerHooks({ load(url, context, next) {
     );
     expect(listed.exitCode, listed.output).toBe(0);
     expect(listed.stdout).toContain('listed');
+  });
+
+  it('runs a deterministic test without loading agent, value matcher, or pause tools', () => {
+    const hook = `import { registerHooks } from 'node:module';
+const optional = ['/dist/agent/index.js', '/dist/run/worker/held-test-tools.js', '/dist/cli/step-control-wire.js', '/@vitest/expect/', '/zod/'];
+registerHooks({ load(url, context, next) {
+  if (optional.some(part => url.includes(part))) throw new Error('unnecessary import: ' + url);
+  return next(url, context);
+} });
+`;
+    const ran = cli(
+      { 'e2e.config.ts': fakeConfig(), 'tests/one.e2e.ts': test('deterministic') },
+      ['run'],
+      { NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(hook)}` },
+    );
+    expect(ran.exitCode, ran.output).toBe(0);
   });
 
   it('bounds worker semi-spaces on large hosts and respects NODE_OPTIONS', () => {

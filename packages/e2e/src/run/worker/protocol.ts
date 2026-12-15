@@ -95,6 +95,8 @@ export interface WorkerBootstrap {
   readonly holdSteps: boolean;
   /** Serialized service values from the runner for the `services` fixture. */
   readonly services: ServiceWire;
+  /** Config files the runner already warned about during collection. */
+  readonly warnedTsconfigs?: readonly string[];
 }
 
 export interface RunUnitMessage {

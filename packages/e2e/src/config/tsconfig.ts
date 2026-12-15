@@ -34,15 +34,16 @@ interface ReadTsconfig {
   readonly references: readonly string[];
 }
 
-/** Carries the tsconfig.json files the runner warned about to its workers, so each file is reported once per run. */
-export const WARNED_TSCONFIGS_ENV = 'E2E_WARNED_TSCONFIGS';
+const warned = new Set<string>();
 
-/** The tsconfig.json files a warning was printed for: in this process, or in the runner that spawned it. */
-const warned = new Set((process.env[WARNED_TSCONFIGS_ENV] ?? '').split(path.delimiter).filter((file) => file !== ''));
+/** Config files the runner already warned about during collection. */
+export function warnedTsconfigs(): readonly string[] {
+  return [...warned];
+}
 
-/** The tsconfig.json files warned about so far, as the value of `WARNED_TSCONFIGS_ENV` for a worker. */
-export function warnedTsconfigs(): string {
-  return [...warned].join(path.delimiter);
+/** A standby worker starts before collection, so the paths arrive with bootstrap. */
+export function markWarnedTsconfigs(files: readonly string[]): void {
+  for (const file of files) warned.add(file);
 }
 
 /** The tsconfig.json a project reference names: the file, or `tsconfig.json` in the directory. */

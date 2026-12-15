@@ -18,16 +18,13 @@ import type { PhaseTimeout } from './budget.ts';
 import type { AppLogEntry, AppLogSource } from '../engine/surface.ts';
 import { APP_LOG_LIMITS } from '../engine/session-routes.ts';
 import type { AppEvent } from '../engine/surface.ts';
-import { MAX_EVENT_DETAIL_CHARS, type StepEvent } from './step-event.ts';
+import { MAX_EVENT_DETAIL_CHARS, type STEP_KINDS, type StepEvent } from './step-event.ts';
 import { compareScreens, type ScreenText, type StepScreen } from './step-screens.ts';
 import { readSignal } from './operation-scope.ts';
 import { processSecrets, registerProviderKeys } from './secrecy.ts';
 import { AppLogStore } from './log-stream.ts';
 
 export { MAX_EVENT_DETAIL_CHARS, type StepEvent };
-
-/** The closed step kind set; the type is derived from it, so the two cannot drift. */
-export const STEP_KINDS = ['agent', 'locator', 'assertion', 'screen', 'app', 'session', 'resource', 'step'] as const;
 
 /** The api of a step the test names with `test.step`, the one step of kind `step`. */
 export const TEST_STEP_API = 'test.step';
@@ -1065,6 +1062,8 @@ export class StepRecorder {
       first ??= error;
       step.abandoned = true;
       record.status = 'failed';
+      // An abandoned agent call can end before its executor publishes the required step metrics.
+      if (record.kind === 'agent') record.metrics ??= { modelCalls: 0, actionSteps: 0, observationBytes: 0, contextBytes: 0, ledgerBytes: 0 };
       record.durationMs = Math.max(0, Date.now() - Date.parse(record.startedAt));
       record.error = serializeError(error, { projectRoot: this.projectRoot, redact: this.redact });
       if (step.pending !== undefined) {

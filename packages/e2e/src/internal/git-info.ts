@@ -6,6 +6,8 @@
  * git falls back to what CI tells the process. Nothing here fails a run.
  */
 
+import { existsSync } from 'node:fs';
+import path from 'node:path';
 import { COMMIT_HASH, git } from './git.ts';
 
 export interface GitInfo {
@@ -17,22 +19,51 @@ export interface GitInfo {
   readonly dirty?: boolean;
 }
 
+/** True when `projectRoot` sits inside a directory tree containing `.git` (file or directory) or git env overrides are set. */
+function maybeInGitRepo(projectRoot: string, env: NodeJS.ProcessEnv): boolean {
+  if (env['GIT_DIR'] !== undefined || env['GIT_WORK_TREE'] !== undefined) return true;
+  let dir = path.resolve(projectRoot);
+  for (;;) {
+    if (existsSync(path.join(dir, '.git'))) return true;
+    const parent = path.dirname(dir);
+    if (parent === dir) return false;
+    dir = parent;
+  }
+}
+
+/** Parses `git status --porcelain=v2 --branch --untracked-files=no` output into `GitInfo`. */
+function parseStatusV2(output: string): GitInfo | undefined {
+  let commit: string | undefined;
+  let branch: string | undefined;
+  let dirty = false;
+  for (const rawLine of output.split(/\r?\n/u)) {
+    if (rawLine === '') continue;
+    if (rawLine.startsWith('# branch.oid ')) {
+      commit = rawLine.slice('# branch.oid '.length);
+    } else if (rawLine.startsWith('# branch.head ')) {
+      branch = rawLine.slice('# branch.head '.length);
+    } else if (!rawLine.startsWith('# ')) {
+      dirty = true;
+    }
+  }
+  if (commit === undefined || !COMMIT_HASH.test(commit)) return undefined;
+  return {
+    commit,
+    ...(branch === undefined || branch === '' || branch === '(detached)' ? {} : { branch }),
+    dirty,
+  };
+}
+
 /**
  * The commit, branch, and cleanliness of `projectRoot`: from git when it
  * answers, else from the CI variables GitHub Actions sets, else undefined.
  */
 export async function detectGit(projectRoot: string, env: NodeJS.ProcessEnv): Promise<GitInfo | undefined> {
-  const [commit, branch, status] = await Promise.all([
-    git(projectRoot, ['rev-parse', 'HEAD']),
-    git(projectRoot, ['rev-parse', '--abbrev-ref', 'HEAD']),
-    git(projectRoot, ['status', '--porcelain', '--untracked-files=no']),
-  ]);
-  if (commit !== undefined && COMMIT_HASH.test(commit)) {
-    return {
-      commit,
-      ...(branch === undefined || branch === '' || branch === 'HEAD' ? {} : { branch }),
-      ...(status === undefined ? {} : { dirty: status !== '' }),
-    };
+  if (maybeInGitRepo(projectRoot, env)) {
+    // One git process covers commit, branch, and tracked cleanliness together.
+    const statusV2 = await git(projectRoot, ['status', '--porcelain=v2', '--branch', '--untracked-files=no']);
+    const info = statusV2 === undefined ? undefined : parseStatusV2(statusV2);
+    if (info !== undefined) return info;
   }
   const ciCommit = env['GITHUB_SHA'];
   if (ciCommit === undefined || !COMMIT_HASH.test(ciCommit)) return undefined;

@@ -1,0 +1,94 @@
+/** Overlap the first worker's Node startup and imports with CLI startup and collection. */
+
+import { fork, type ChildProcess } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { totalmem } from 'node:os';
+import { fileURLToPath } from 'node:url';
+import { debuglog } from 'node:util';
+import { onBun } from '../../internal/runtime.ts';
+
+/**
+ * Resolves the worker entry for both src (vitest, .ts) and dist (.js)
+ * layouts. From source, e2e's own loader is registered before the entry
+ * loads (`config/register.ts`): Node.js strips types but does not compile
+ * the rest of TypeScript.
+ */
+function resolveWorkerEntry(): { path: string; execArgv: string[] } | undefined {
+  const js = fileURLToPath(new URL('./entry.js', import.meta.url));
+  if (existsSync(js)) return { path: js, execArgv: [] };
+  const ts = fileURLToPath(new URL('./entry.ts', import.meta.url));
+  if (existsSync(ts)) {
+    return { path: ts, execArgv: ['--import', new URL('../../config/register.ts', import.meta.url).href] };
+  }
+  return undefined;
+}
+
+/**
+ * Browser protocol traffic creates short-lived objects. On large hosts V8
+ * can grow each worker's two semi-spaces to 64 MiB apiece. At 1 GiB or
+ * less, Node 22 can already default to less than 8 MiB per semi-space.
+ */
+function workerExecArgv(env: NodeJS.ProcessEnv, loader: string[]): string[] {
+  if (onBun || /--max[-_](?:semi[-_]space|heap)[-_]size/.test(env.NODE_OPTIONS ?? '')) return loader;
+  // An unlimited Linux cgroup can report a limit larger than physical RAM.
+  const memory = Math.min(totalmem(), process.constrainedMemory() || Infinity);
+  return memory <= 1024 ** 3 ? loader : ['--max-semi-space-size=8', ...loader];
+}
+
+function forkWorker(cwd: string, env: NodeJS.ProcessEnv): ChildProcess | undefined {
+  const entry = resolveWorkerEntry();
+  if (entry === undefined) return undefined;
+  return fork(entry.path, [], {
+    cwd,
+    env,
+    execArgv: workerExecArgv(env, entry.execArgv),
+    stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
+  });
+}
+
+let standby: { child: ChildProcess; env: NodeJS.ProcessEnv } | undefined;
+
+/** Start one unreferenced child. A failed speculative fork leaves the normal spawn path available. */
+export function prewarmWorker(): void {
+  if (standby !== undefined || onBun) return;
+  // Node can print the environment before redaction starts. User preloads may also depend on the project's cwd.
+  if (debuglog('child_process').enabled || process.env.NODE_DEBUG || /(?:^|\s)(?:-r|--(?:require|import|(?:experimental-)?loader|inspect))/.test(process.env.NODE_OPTIONS ?? '')) return;
+  const env = { ...process.env };
+  let child: ChildProcess | undefined;
+  try {
+    child = forkWorker(process.cwd(), env);
+  } catch {
+    return;
+  }
+  if (child === undefined) return;
+  child.unref();
+  child.channel?.unref();
+  standby = { child, env };
+  const forget = (): void => {
+    if (standby?.child === child) standby = undefined;
+  };
+  child.once('close', forget);
+  child.on('error', forget);
+}
+
+/** A config or CLI flag may have changed the environment since the standby worker started. */
+export function acquireWorker(cwd: string, env: NodeJS.ProcessEnv): ChildProcess | undefined {
+  const warm = standby;
+  if (warm !== undefined) {
+    const keys = Object.keys(env);
+    if (warm.child.connected && keys.length === Object.keys(warm.env).length && keys.every((key) => warm.env[key] === env[key])) {
+      standby = undefined;
+      warm.child.ref();
+      warm.child.channel?.ref();
+      return warm.child;
+    }
+    discardWarmWorker();
+  }
+  return forkWorker(cwd, env);
+}
+
+/** Stop an unused worker on early CLI exit or before spawning its replacement. */
+export function discardWarmWorker(): void {
+  standby?.child.kill('SIGKILL');
+  standby = undefined;
+}

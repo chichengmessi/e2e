@@ -17,6 +17,9 @@ describe('detectGit', () => {
       const commit = initRepo(repo);
       runGit(repo, 'switch', '--quiet', '-c', 'feature');
       expect(await detectGit(repo, { GITHUB_SHA: SHA, GITHUB_REF_NAME: 'main' })).toEqual({ commit, branch: 'feature', dirty: false });
+      const nested = mkdtempSync(path.join(repo, 'package-'));
+      writeFileSync(path.join(nested, 'untracked.txt'), 'ignored\n');
+      expect(await detectGit(nested, {})).toEqual({ commit, branch: 'feature', dirty: false });
       writeFileSync(path.join(repo, 'file.txt'), 'two\n');
       expect(await detectGit(repo, {})).toEqual({ commit, branch: 'feature', dirty: true });
       runGit(repo, 'switch', '--quiet', '--detach');

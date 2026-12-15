@@ -1,49 +1,18 @@
 /** Child-process `UnitRunner`: spawn, messaging, exit tracking. */
 
-import { fork, type ChildProcess } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { totalmem } from 'node:os';
-import { fileURLToPath } from 'node:url';
-import { WARNED_TSCONFIGS_ENV, warnedTsconfigs } from '../../config/tsconfig.ts';
+import type { ChildProcess } from 'node:child_process';
+import { warnedTsconfigs } from '../../config/tsconfig.ts';
 import { InfrastructureError } from '@e2e-dev/core/lib/internal/errors';
-import { onBun } from '../../internal/runtime.ts';
 import type { HostReservation, ReserveHost } from '@e2e-dev/core/lib/run/reservations';
 import type { ServiceCaller } from '../services.ts';
 import type { SpawnUnitRunner, UnitRunner, UnitRunnerEvents } from '../unit-runner.ts';
+import { acquireWorker } from './prewarm.ts';
 import type {
   ChildProcessInbound,
   ChildProcessOutbound,
   MainToWorker,
   WorkerBootstrap,
 } from './protocol.ts';
-
-/**
- * Resolves the worker entry for both src (vitest, .ts) and dist (.js)
- * layouts. From source, e2e's own loader is registered before the entry
- * loads (`config/register.ts`): Node.js strips types but does not compile
- * the rest of TypeScript.
- */
-function resolveEntry(): { path: string; execArgv: string[] } {
-  const js = fileURLToPath(new URL('./entry.js', import.meta.url));
-  if (existsSync(js)) return { path: js, execArgv: [] };
-  const ts = fileURLToPath(new URL('./entry.ts', import.meta.url));
-  if (existsSync(ts)) {
-    return { path: ts, execArgv: ['--import', new URL('../../config/register.ts', import.meta.url).href] };
-  }
-  throw new InfrastructureError('WORKER_ENTRY_MISSING', 'e2e worker entry module not found');
-}
-
-/**
- * Browser protocol traffic creates short-lived objects. On large hosts V8
- * can grow each worker's two semi-spaces to 64 MiB apiece. At 1 GiB or
- * less, Node 22 can already default to less than 8 MiB per semi-space.
- */
-function workerExecArgv(env: NodeJS.ProcessEnv, loader: string[]): string[] {
-  if (onBun || /--max[-_](?:semi[-_]space|heap)[-_]size/.test(env.NODE_OPTIONS ?? '')) return loader;
-  // An unlimited Linux cgroup can report a limit larger than physical RAM.
-  const memory = Math.min(totalmem(), process.constrainedMemory() || Infinity);
-  return memory <= 1024 ** 3 ? loader : ['--max-semi-space-size=8', ...loader];
-}
 
 /** Run-wide settings every child-process worker boots with. */
 export type ChildProcessSpawnOptions = Omit<WorkerBootstrap, 'targetName' | 'workerSlot' | 'resource'> & {
@@ -79,14 +48,9 @@ class ChildProcessRunner implements UnitRunner {
     spawn: Pick<ChildProcessSpawnOptions, 'projectRoot' | 'env' | 'callService' | 'reserveHost'>,
     events: UnitRunnerEvents,
   ) {
-    const entry = resolveEntry();
-    this.child = fork(entry.path, [], {
-      cwd: spawn.projectRoot,
-      execArgv: workerExecArgv(spawn.env, entry.execArgv),
-      stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
-      // Collecting read the project's tsconfig.json files first; the worker warns only about ones it reaches on its own.
-      env: { ...spawn.env, [WARNED_TSCONFIGS_ENV]: warnedTsconfigs() },
-    });
+    const child = acquireWorker(spawn.projectRoot, spawn.env);
+    if (child === undefined) throw new InfrastructureError('WORKER_ENTRY_MISSING', 'e2e worker entry module not found');
+    this.child = child;
     const hosts = new Map<number, HostReservation>();
     this.child.on('message', (message) => {
       const outbound = message as ChildProcessOutbound;
@@ -136,7 +100,7 @@ class ChildProcessRunner implements UnitRunner {
     // Spawn failures surface through the close event. A send the channel
     // could not take reports here too, on the next tick and once per send.
     this.child.on('error', () => undefined);
-    this.post({ type: 'bootstrap', bootstrap });
+    this.post({ type: 'bootstrap', bootstrap: { ...bootstrap, warnedTsconfigs: warnedTsconfigs() } });
   }
 
   get alive(): boolean {
