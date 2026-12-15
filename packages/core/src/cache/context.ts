@@ -26,6 +26,8 @@ export interface TraceStep {
   readonly index: number;
   /** Next report index when the step passes, or Infinity until then. */
   firstCheck: number;
+  /** Order among completed agent steps, or Infinity until the step passes. */
+  completionOrder: number;
 }
 
 /**
@@ -167,7 +169,7 @@ export interface AttemptSettlement {
   /**
    * Failures the attempt went on after, which only a program without a test
    * around it does: each settles the entries it found unconfirmed as that
-   * failure does, whatever passed later. Entries staged after it are judged
+   * failure does, whatever passed later. Steps completed after it are judged
    * by the checks that follow them.
    */
   readonly survived?: readonly SurvivedFailure[];
@@ -176,9 +178,11 @@ export interface AttemptSettlement {
 /** One failed step an attempt went on after, and the staged entries it found unconfirmed. */
 export interface SurvivedFailure {
   /** The latest verification boundary when the step failed. */
-  readonly from: number;
-  /** The failed step's index, the last the failure covers. */
-  readonly through: number;
+  readonly lastVerifiedStepIndex: number;
+  /** Number of agent steps that had passed when the failure landed. */
+  readonly completedAgents: number;
+  /** The failed step's own recording is also subject to its failure. */
+  readonly failedStepIndex: number;
   /** Whether the failure implicates those entries; see `AttemptSettlement.implicatesUnconfirmed`. */
   readonly implicates: boolean;
 }
@@ -192,10 +196,10 @@ export interface SurvivedFailure {
  * (`run/steps.ts`, `StepRunOptions.verifies`) — starts after the action finishes
  * and passes. An act's own verdict is the recording executor's opinion of
  * its work. A later act passing says only that the executor coped with
- * whatever state it found. A
- * passing attempt confirms nothing by itself, so a flow no assertion ever
- * checked is never replayed blind, and a failing attempt confirms exactly
- * what had been verified before the failure landed. An unconfirmed trace is
+ * whatever state it found. A passing attempt confirms nothing by itself,
+ * so a flow no assertion ever checked is never replayed blind. A failing
+ * attempt confirms exactly what had been verified before the failure
+ * landed. An unconfirmed trace is
  * not merely withheld: its entry is evicted, so a cached flow implicated in
  * a failure — or one that was never checked — re-records on the next pass
  * instead of replaying a poisoned state forever, unless the settlement says
@@ -213,7 +217,7 @@ export async function settleStagedTraces(
   const outcomes = new Map<number, CacheWrite>();
   const staged = context.staged.splice(0);
   for (const entry of staged) {
-    const { index: at, firstCheck } = entry.step;
+    const { index: at, firstCheck, completionOrder } = entry.step;
     const tell = (write: CacheWrite): void => {
       outcomes.set(at, write);
     };
@@ -222,7 +226,9 @@ export async function settleStagedTraces(
       continue;
     }
     if (settlement === undefined || context.mode !== 'read-write') continue;
-    const failure = settlement.survived?.find((survived) => firstCheck > survived.from && at <= survived.through);
+    const failure = settlement.survived?.find((failed) =>
+      at === failed.failedStepIndex || (completionOrder <= failed.completedAgents && firstCheck > failed.lastVerifiedStepIndex),
+    );
     const confirmed = failure === undefined && firstCheck <= settlement.lastVerifiedStepIndex;
     try {
       if (!confirmed) {

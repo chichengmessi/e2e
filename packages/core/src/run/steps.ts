@@ -554,6 +554,8 @@ export class StepRecorder {
   private readonly abandonedPromises: Promise<unknown>[] = [];
   /** Latest verification boundary, or -1 when no check has passed. */
   private lastVerified = -1;
+  /** A failure and an action can finish in either order without another step starting between them. */
+  private completedAgents = 0;
   /** What the app logged this attempt, within `APP_LOG_LIMITS`: redacted when it arrived, and cut only to `KEPT_APP_LOG_CHARS`, so `appLog` can redact it again before its own cut. */
   private readonly logged: AppLogRecord[] = [];
   /** What `app.logs` and `app.errors` read: the console entries and errors, whole, apart from `logged`. */
@@ -667,8 +669,13 @@ export class StepRecorder {
   trackCompletion(): Readonly<TraceStep> | undefined {
     const step = this.currentStep();
     if (step === undefined) return undefined;
-    step.completion ??= { index: step.record.index, firstCheck: Infinity };
+    step.completion ??= { index: step.record.index, firstCheck: Infinity, completionOrder: Infinity };
     return step.completion;
+  }
+
+  /** Agent steps that have passed across this report's contexts. */
+  get completedAgentSteps(): number {
+    return this.report.completedAgents;
   }
 
   /** Latest verification boundary, or -1 when no check has passed. */
@@ -973,7 +980,11 @@ export class StepRecorder {
       const result = await (signal === undefined ? work : withAbort(work, signal, () => new TestError('CANCELLED', `${record.api} cancelled`)));
       if (step.abandoned) return result;
       record.durationMs = Date.now() - startedMs;
-      if (step.completion !== undefined) step.completion.firstCheck = this.report.opened;
+      if (step.completion !== undefined) {
+        step.completion.firstCheck = this.report.opened;
+        this.report.completedAgents += 1;
+        step.completion.completionOrder = this.report.completedAgents;
+      }
       if (options.verifies === true) this.report.lastVerified = Math.max(this.report.lastVerified, record.index);
       return result;
     } catch (thrown) {

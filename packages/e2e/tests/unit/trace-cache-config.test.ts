@@ -253,7 +253,7 @@ describe('settleStagedTraces', () => {
 
   /** A step that passed before the next step started. */
   function completed(index: number) {
-    return { index, firstCheck: index + 1 };
+    return { index, firstCheck: index + 1, completionOrder: index + 1 };
   }
 
   const KEY_A = 'a'.repeat(64);

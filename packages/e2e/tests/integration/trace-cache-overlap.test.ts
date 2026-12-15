@@ -1,6 +1,10 @@
 /** Overlapping steps share a timeline, even across clients. */
-import { expect, it } from 'vitest';
+import { expect, it, onTestFinished } from 'vitest';
+import { launch, prepare } from '@e2e-dev/core';
 import type { StepExecutor } from '@e2e-dev/core/lib/agent/executor';
+import { scripted, shop } from '../helpers/core-shop.ts';
+import { createFakeEngine, FAKE_APP } from '../helpers/fake-engine.ts';
+import { gate } from '../helpers/gate.ts';
 import { nodeIdFor } from '../helpers/fake-loop-model.ts';
 import { counterTarget, createProject, resultByTitle, runExisting } from '../helpers/run-project.ts';
 import { readEntries } from '../helpers/trace-cache.ts';
@@ -86,4 +90,68 @@ it('evicts a replay when the only check runs inside the acting client\'s hook', 
     }
     expect(calls.count).toBe(1);
   } finally { project.cleanup(); }
+});
+
+it.each([
+  { seeded: false, failsFirst: true },
+  { seeded: true, failsFirst: true },
+  { seeded: false, failsFirst: false },
+  { seeded: true, failsFirst: false },
+])('a caught launch failure drops only finished, unchecked acts (seeded=$seeded, fails first=$failsFirst)', async ({ seeded, failsFirst }) => {
+  const project = createProject({ 'package.json': '{}' });
+  onTestFinished(() => project.cleanup());
+  const entered = gate();
+  const release = gate();
+  const brain = scripted();
+  const executor: StepExecutor = {
+    ...brain,
+    async runStep(context) {
+      if (context.step.instruction !== 'find sale') return brain.runStep(context);
+      if (!failsFirst) {
+        entered.open();
+        await release.promise;
+      }
+      return { status: 'failed', summary: 'missing sale' };
+    },
+  };
+  await using runtime = prepare(createFakeEngine({ scene: shop }).engine, {
+    cwd: project.dir, app: FAKE_APP, agents: { default: { executor } }, cache: 'read-write',
+  });
+  const open = async () => {
+    const session = await launch(runtime, { name: 'checkout' });
+    await session.screen.navigate('/');
+    return session;
+  };
+  if (seeded) {
+    await using seed = await open();
+    await seed.agent.act('checkout');
+    await seed.screen.getByRole('status', 'Paid').waitFor();
+  }
+  {
+    await using session = await open();
+    const fail = () => expect(session.agent.act('find sale')).rejects.toMatchObject({ code: 'ACTION_FAILED' });
+    const checkout = () => session.agent.act('checkout', {
+      onBeforeAction: async () => {
+        if (!failsFirst) return;
+        entered.open();
+        await release.promise;
+      },
+    });
+    const pending = failsFirst ? checkout() : fail();
+    await entered.promise;
+    if (failsFirst) {
+      await session.screen.getByRole('button', 'Add to cart').waitFor();
+      await fail();
+    } else {
+      await checkout();
+    }
+    release.open();
+    await pending;
+    await session.screen.getByRole('status', 'Paid').waitFor();
+  }
+  expect(brain.calls).toBe(1);
+  const retained = readEntries(project).length;
+  await using next = await open();
+  const result = await next.agent.act('checkout');
+  expect([retained, result.cache?.mode]).toEqual(failsFirst ? [1, 'self-finalized'] : [0, 'missed']);
 });
