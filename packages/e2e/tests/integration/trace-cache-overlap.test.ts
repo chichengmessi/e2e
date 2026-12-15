@@ -1,6 +1,7 @@
 /** Overlapping steps share a timeline, even across clients. */
-import { expect, it, onTestFinished } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import { launch, prepare } from '@e2e-dev/core';
+import { AgentError } from '@e2e-dev/core/lib/agent/error';
 import type { StepExecutor } from '@e2e-dev/core/lib/agent/executor';
 import { scripted, shop } from '../helpers/core-shop.ts';
 import { createFakeEngine, FAKE_APP } from '../helpers/fake-engine.ts';
@@ -92,14 +93,35 @@ it('evicts a replay when the only check runs inside the acting client\'s hook', 
   } finally { project.cleanup(); }
 });
 
+/** Shared project and cache across independent launches of the same checkout. */
+function checkoutSessions(executor: StepExecutor) {
+  const project = createProject({ 'package.json': '{}' });
+  const runtime = prepare(createFakeEngine({ scene: shop }).engine, {
+    cwd: project.dir, app: FAKE_APP, agents: { default: { executor } }, cache: 'read-write',
+  });
+  onTestFinished(async () => {
+    await runtime.dispose();
+    project.cleanup();
+  });
+  const open = async () => {
+    const session = await launch(runtime, { name: 'checkout' });
+    await session.screen.navigate('/');
+    return session;
+  };
+  const seed = async () => {
+    await using session = await open();
+    await session.agent.act('checkout');
+    await session.screen.getByRole('status', 'Paid').waitFor();
+  };
+  return { project, open, seed };
+}
+
 it.each([
   { seeded: false, failsFirst: true },
   { seeded: true, failsFirst: true },
   { seeded: false, failsFirst: false },
   { seeded: true, failsFirst: false },
 ])('a caught launch failure drops only finished, unchecked acts (seeded=$seeded, fails first=$failsFirst)', async ({ seeded, failsFirst }) => {
-  const project = createProject({ 'package.json': '{}' });
-  onTestFinished(() => project.cleanup());
   const entered = gate();
   const release = gate();
   const brain = scripted();
@@ -114,19 +136,8 @@ it.each([
       return { status: 'failed', summary: 'missing sale' };
     },
   };
-  await using runtime = prepare(createFakeEngine({ scene: shop }).engine, {
-    cwd: project.dir, app: FAKE_APP, agents: { default: { executor } }, cache: 'read-write',
-  });
-  const open = async () => {
-    const session = await launch(runtime, { name: 'checkout' });
-    await session.screen.navigate('/');
-    return session;
-  };
-  if (seeded) {
-    await using seed = await open();
-    await seed.agent.act('checkout');
-    await seed.screen.getByRole('status', 'Paid').waitFor();
-  }
+  const { project, open, seed } = checkoutSessions(executor);
+  if (seeded) await seed();
   {
     await using session = await open();
     const fail = () => expect(session.agent.act('find sale')).rejects.toMatchObject({ code: 'ACTION_FAILED' });
@@ -154,4 +165,49 @@ it.each([
   await using next = await open();
   const result = await next.agent.act('checkout');
   expect([retained, result.cache?.mode]).toEqual(failsFirst ? [1, 'self-finalized'] : [0, 'missed']);
+});
+
+describe.each(['serial', 'overlapping'])('%s failures after a checkout replay', (order) => {
+  it.each([
+    { first: 'offline', second: 'sale', checkBetween: false, kept: false },
+    { first: 'sale', second: 'offline', checkBetween: false, kept: false },
+    { first: 'offline', second: 'sale', checkBetween: true, kept: true },
+    { first: 'sale', second: 'offline', checkBetween: true, kept: false },
+    { first: 'offline', second: undefined, checkBetween: false, kept: true },
+  ])('settles $first then $second (check between=$checkBetween)', async ({ first, second, checkBetween, kept }) => {
+    const entered = gate();
+    const release = gate();
+    const brain = scripted();
+    const { project, open, seed } = checkoutSessions({
+      ...brain,
+      async runStep(context) {
+        const instruction = context.step.instruction;
+        if (instruction === 'checkout') return brain.runStep(context);
+        if (order === 'overlapping' && instruction === first) {
+          entered.open();
+          await release.promise;
+        }
+        if (instruction === 'offline') throw new AgentError('MODEL_PROVIDER_FAILED', 'offline');
+        return { status: 'failed', summary: 'missing sale' };
+      },
+    });
+    await seed();
+    {
+      await using session = await open();
+      const fail = (instruction: string) => expect(session.agent.act(instruction)).rejects.toMatchObject({
+        code: instruction === 'offline' ? 'MODEL_PROVIDER_FAILED' : 'ACTION_FAILED',
+      });
+      const pending = order === 'overlapping' ? fail(first) : undefined;
+      if (pending) await entered.promise;
+      expect((await session.agent.act('checkout')).cache?.mode).toBe('self-finalized');
+      release.open();
+      await (pending ?? fail(first));
+      if (checkBetween) await session.screen.getByRole('status', 'Paid').waitFor();
+      if (second) await fail(second);
+    }
+    const retained = readEntries(project).length;
+    await using next = await open();
+    const result = await next.agent.act('checkout');
+    expect([retained, result.cache?.mode, brain.calls]).toEqual(kept ? [1, 'self-finalized', 1] : [0, 'missed', 2]);
+  });
 });

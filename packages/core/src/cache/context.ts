@@ -187,6 +187,18 @@ export interface SurvivedFailure {
   readonly implicates: boolean;
 }
 
+/** An outage withholds writes, but any failure implicating this recording still evicts it. */
+function recordingFailure(step: Readonly<TraceStep>, failures: readonly SurvivedFailure[]): SurvivedFailure | undefined {
+  let outage: SurvivedFailure | undefined;
+  for (const failure of failures) {
+    const unchecked = step.completionOrder <= failure.completedAgents && step.firstCheck > failure.lastVerifiedStepIndex;
+    if (step.index !== failure.failedStepIndex && !unchecked) continue;
+    if (failure.implicates) return failure;
+    outage = failure;
+  }
+  return outage;
+}
+
 /**
  * Settles the attempt's staged trace writes, and says what became of each
  * step's recording, by step index, for the report to show beside the step's
@@ -217,7 +229,7 @@ export async function settleStagedTraces(
   const outcomes = new Map<number, CacheWrite>();
   const staged = context.staged.splice(0);
   for (const entry of staged) {
-    const { index: at, firstCheck, completionOrder } = entry.step;
+    const { index: at, firstCheck } = entry.step;
     const tell = (write: CacheWrite): void => {
       outcomes.set(at, write);
     };
@@ -226,9 +238,7 @@ export async function settleStagedTraces(
       continue;
     }
     if (settlement === undefined || context.mode !== 'read-write') continue;
-    const failure = settlement.survived?.find((failed) =>
-      at === failed.failedStepIndex || (completionOrder <= failed.completedAgents && firstCheck > failed.lastVerifiedStepIndex),
-    );
+    const failure = settlement.survived && recordingFailure(entry.step, settlement.survived);
     const confirmed = failure === undefined && firstCheck <= settlement.lastVerifiedStepIndex;
     try {
       if (!confirmed) {

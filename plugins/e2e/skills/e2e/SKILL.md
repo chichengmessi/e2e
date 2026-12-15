@@ -20,7 +20,7 @@ Never guess e2e APIs, config keys, or CLI flags from memory. Full, version-match
 | Test structure, hooks, fixtures, auth sessions | `reference/test.mdx`, `fixtures.mdx`, `authentication.mdx` |
 | Locators, actions, assertions, context, API tests | `reference/screen.mdx`, `reference/expect.mdx`, `reference/context.mdx`, `reference/request.mdx`, `api-testing.mdx` |
 | Agent steps, budgets, replay cache, executors | `agent-steps.mdx`, `reference/agent.mdx`, `cache.mdx`, `agents.mdx` |
-| Standalone `launch()` and replay after a caught failure | `core.mdx`, `reference/core.mdx` |
+| Standalone `launch()` and replay after caught failures or provider outages | `core.mdx`, `reference/core.mdx`, `cache.mdx` |
 | CLI flags, CI, reporters, filtering | `reference/cli.mdx`, `ci.mdx`, `reference/reporters.mdx` |
 | Debugging failures & error codes | `debugging.mdx`, `reference/errors.mdx` |
 | Migrating from Playwright, Cypress, etc. | `migrate/<runner>.mdx` (e.g. `migrate/playwright.mdx`, `migrate/cypress.mdx`) |

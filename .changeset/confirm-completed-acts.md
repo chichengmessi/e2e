@@ -4,4 +4,4 @@
 ---
 
 Fix the replay cache confirming an `agent.act()` recording before the action finishes.
-In standalone `launch()` contexts, a caught agent failure now drops only completed, unconfirmed actions and lets later checks confirm actions still running.
+In standalone `launch()` contexts, a caught action failure now drops only completed, unconfirmed actions, even after a provider outage. Later checks can still confirm actions that were running when the failure occurred.
