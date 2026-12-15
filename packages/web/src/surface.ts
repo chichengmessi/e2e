@@ -1072,10 +1072,6 @@ export class PlaywrightSurface implements EngineSessionHandle<WebExtension> {
   /** Redacted at the source: secure fields in every frame are masked, and the caret is hidden without editing styles, as in observation pixels. The viewport, or the page region `options` asks for. */
   private screenshot(options: EngineScreenshotOptions, operation: EngineCall): Promise<Blob> {
     return this.guard(operation, 'screenshot', (currentOperation) => this.onTab(currentOperation, ({ page }) => {
-      // The masks are resolved in the document showing when the capture
-      // starts. A capture that fails while the page replaces that document
-      // is taken of the replacing one, masked by the same rule, within the
-      // step's own deadline.
       return readThroughNavigation(page, currentOperation, 'screenshot', async (deadline) => {
         try {
           const masks = await secureFieldMasks(page);
@@ -1089,7 +1085,7 @@ export class PlaywrightSurface implements EngineSessionHandle<WebExtension> {
         } catch (cause) {
           throw clipOutsidePage(cause, options) ?? cause;
         }
-      });
+      }, { requireStableFrames: true });
     }));
   }
 
