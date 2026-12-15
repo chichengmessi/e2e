@@ -887,9 +887,9 @@ export function createHandleSession(options: HandleSessionOptions): HandleSessio
       },
       dismiss: guard('keyboard dismissal', (h) => h.keyboard, (keyboard) => keyboard.dismiss),
     },
-    async settle(operation) {
+    async settle(operation, settlement) {
       // Again here, not only at open: some facts exist once the attempt ran, such as a page's user agent or a launched app's versions.
-      await readFacts(operation.signal);
+      if (settlement?.refreshFacts !== false) await readFacts(operation.signal);
       let flushed: { readonly failure: unknown } | undefined;
       // With a failure already waiting the verdict is that failure, and a handler that hangs would only delay it, so the flush is skipped.
       if (handle?.flush !== undefined && !pending.waiting) {

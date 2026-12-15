@@ -232,6 +232,7 @@ it('keeps step recording and locator actions out of the CLI and runner startup p
 it('imports the CLI, runner, and worker without loading the agent loop or held-test tools', () => {
   for (const entry of ['cli/index.ts', 'runner.ts', 'run/worker/main.ts']) {
     const { modules } = startupGraph('e2e', entry);
+    expect(modules, entry).not.toContain(path.join('e2e', 'cli', 'init', 'flags.ts'));
     expect(modules, entry).not.toContain(path.join('core', 'agent', 'index.ts'));
     expect(modules, entry).not.toContain(path.join('e2e', 'run', 'worker', 'held-test-tools.ts'));
   }

@@ -326,7 +326,7 @@ registerHooks({ load(url, context, next) {
 
   it('runs a deterministic test without loading agent, value matcher, or pause tools', () => {
     const hook = `import { registerHooks } from 'node:module';
-const optional = ['/dist/agent/index.js', '/dist/run/worker/held-test-tools.js', '/dist/cli/step-control-wire.js', '/@vitest/expect/', '/zod/'];
+const optional = ['/dist/agent/index.js', '/dist/run/worker/held-test-tools.js', '/dist/cli/step-control-wire.js', '/dist/cli/init/flags.js', '/@jridgewell/remapping/', '/@vitest/expect/', '/zod/'];
 registerHooks({ load(url, context, next) {
   if (optional.some(part => url.includes(part))) throw new Error('unnecessary import: ' + url);
   return next(url, context);

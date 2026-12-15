@@ -1129,7 +1129,8 @@ export class TargetExecutor implements SerialHost {
       // that overruns has its own operations cancelled, not the next hook's.
       // Only a run interrupt still cuts cleanup short. Fixture teardowns
       // follow the hooks, last set up first, and fail the attempt like them.
-      for (const teardown of fixtures.cleanup()) {
+      const teardowns = fixtures.cleanup();
+      for (const teardown of teardowns) {
         const hookAbort = budget.enter(this.interruptSignal, this.config.cleanupTimeout);
         try {
           await runHook(teardown.label, teardown.run, new AttemptTimeout(budget, this.config.cleanupTimeout, steps), () =>
@@ -1139,7 +1140,9 @@ export class TargetExecutor implements SerialHost {
           recordFailure(cause, 'afterEach');
         }
       }
-      for (const cause of await guests.settlePhase(this.engine.settleAttempt(session))) recordFailure(cause, 'afterEach');
+      // Flush callbacks twice even with no teardown. Only user code between the flushes calls for another environment read.
+      const settled = this.engine.settleAttempt(session, { refreshFacts: teardowns.length > 0 });
+      for (const cause of await guests.settlePhase(settled)) recordFailure(cause, 'afterEach');
     } catch (cause) {
       recordFailure(cause, phase);
     } finally {
