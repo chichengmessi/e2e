@@ -9,10 +9,8 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Page } from 'playwright-core';
-import type { PlaywrightSurface } from '../../src/surface.ts';
 import { blobBytes, decodePng } from '../helpers/png.ts';
-import { appAt, call, openHandle, startWorker, type OpenedHandle } from '../helpers/harness.ts';
-import type { WebWorker } from '../../src/worker.ts';
+import { appAt, call, openHandle, startWorker, type OpenedHandle, type AnySurface, type AnyWorker, playwrightOf } from '../helpers/harness.ts';
 
 // Caret cleanup awaits a frame evaluate before a capture rejection reaches the
 // caller, which lets a short timer fire before the retry decides. This file
@@ -39,31 +37,51 @@ function startHoppingServer(): Promise<{ server: Server; origin: string }> {
   });
 }
 
-describe('surface.screenshot while navigating', () => {
-  const operation = (timeoutMs = 10_000) => call({ timeoutMs });
-  let server: Server;
-  let origin: string;
-  let worker: WebWorker;
+const operation = (timeoutMs = 10_000) => call({ timeoutMs });
+const viewport = { width: 320, height: 200 };
+let server: Server;
+let origin: string;
+
+beforeAll(async () => {
+  ({ server, origin } = await startHoppingServer());
+});
+
+afterAll(async () => {
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+});
+
+/** Checks that the password field is black and the surrounding page stays white. */
+async function expectMaskedShot(surface: AnySurface): Promise<void> {
+  const image = decodePng(await blobBytes(surface.artifacts.screenshot({}, operation())));
+  expect(image.pixelAt(80, 40)).toEqual([0, 0, 0, 255]);
+  expect(image.pixelAt(200, 150)).toEqual([255, 255, 255, 255]);
+}
+
+it('captures each screenshot, masked, while the page hops between documents', async () => {
+  const { worker } = await startWorker({ viewport }, { app: appAt(`${origin}/`) });
+  try {
+    const { handle } = await openHandle(worker);
+    await handle.navigate({ url: `${origin}/hop?n=0` }, operation());
+    for (let shot = 0; shot < 10; shot += 1) await expectMaskedShot(handle);
+  } finally {
+    await worker.dispose({ signal: AbortSignal.timeout(10_000) });
+  }
+});
+
+describe('Playwright screenshot retries during navigation', () => {
+  let worker: AnyWorker;
   let opened: OpenedHandle;
-  let surface: PlaywrightSurface;
+  let surface: AnySurface;
   let page: Page;
 
-  /** Takes a screenshot and asserts the password field is covered by the opaque mask, not left white. */
-  const expectMaskedShot = async (): Promise<void> => {
-    const image = decodePng(await blobBytes(surface.artifacts.screenshot({}, operation())));
-    expect(image.pixelAt(80, 40)).toEqual([0, 0, 0, 255]);
-    expect(image.pixelAt(200, 150)).toEqual([255, 255, 255, 255]);
-  };
-
   beforeAll(async () => {
-    ({ server, origin } = await startHoppingServer());
-    ({ worker } = await startWorker({ viewport: { width: 320, height: 200 } }, { app: appAt(`${origin}/`) }));
+    ({ worker } = await startWorker({ browser: 'webkit', viewport }, { app: appAt(`${origin}/`) }));
   });
 
   beforeEach(async () => {
     opened = await openHandle(worker);
     surface = opened.handle;
-    page = await surface.ensurePage();
+    page = await playwrightOf(surface).ensurePage();
   });
 
   afterEach(async () => {
@@ -73,12 +91,6 @@ describe('surface.screenshot while navigating', () => {
 
   afterAll(async () => {
     await worker?.dispose({ signal: AbortSignal.timeout(10_000) });
-    await new Promise<void>((resolve) => server.close(() => resolve()));
-  });
-
-  it('captures each screenshot, masked, while the page hops between documents', async () => {
-    await page.goto(`${origin}/hop?n=0`);
-    for (let shot = 0; shot < 10; shot += 1) await expectMaskedShot();
   });
 
   it('retries the capture when the navigation event arrives after the screenshot error', async () => {
@@ -92,7 +104,7 @@ describe('surface.screenshot while navigating', () => {
       }, 0);
       return Promise.reject(new Error(RACE));
     });
-    await expectMaskedShot();
+    await expectMaskedShot(surface);
     expect(capture).toHaveBeenCalledTimes(2);
   });
 
@@ -102,7 +114,7 @@ describe('surface.screenshot while navigating', () => {
       await page.goto(`${origin}/hop?n=40`);
       throw new Error(RACE);
     });
-    await expectMaskedShot();
+    await expectMaskedShot(surface);
     expect(capture).toHaveBeenCalledTimes(2);
   });
 

@@ -9,10 +9,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { EngineCall, LocatorExpression, TextPattern } from '@e2e-dev/core/engine';
 import type { WebEngine } from '../../src/index.ts';
-import type { PlaywrightSurface } from '../../src/surface.ts';
 import { startFixtureApp, type FixtureApp } from '../helpers/fixture-app.ts';
-import { appAt, call, openHandle, startWorker, type OpenedHandle } from '../helpers/harness.ts';
-import type { WebWorker } from '../../src/worker.ts';
+import { appAt, call, openHandle, startWorker, type OpenedHandle, type AnySurface, type AnyWorker } from '../helpers/harness.ts';
 
 function operation(): EngineCall {
   return call({ timeoutMs: 30_000 });
@@ -39,7 +37,7 @@ function removeButtonOf(scope: LocatorExpression): LocatorExpression {
 
 interface Booted {
   readonly engine: WebEngine;
-  readonly worker: WebWorker;
+  readonly worker: AnyWorker;
   readonly opened: OpenedHandle;
 }
 
@@ -56,7 +54,7 @@ async function shutdown(booted: Booted | undefined): Promise<void> {
 describe('an exact label query composed as a has filter', () => {
   let app: FixtureApp;
   let booted: Booted | undefined;
-  let handle: PlaywrightSurface;
+  let handle: AnySurface;
   const op = operation();
   const locate = (expression: LocatorExpression) => handle.locate(expression, op);
   const testIds = (expression: LocatorExpression) => locate(expression).then((nodes) => nodes.map((node) => node.testId));

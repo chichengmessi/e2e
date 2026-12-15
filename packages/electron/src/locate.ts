@@ -46,6 +46,8 @@ interface LocateRead extends WindowRead {
   readonly selected: ReadonlyMap<string, ReadonlySet<string>>;
   /** The ids of the nodes under `aria-hidden`. */
   readonly ariaHidden: ReadonlySet<string>;
+  /** The ids of the nodes whose `checked` or `pressed` state is mixed. */
+  readonly mixed: ReadonlySet<string>;
   /** Labels the reader found for each labelled node, for label queries to match. */
   readonly labels: ReadonlyMap<string, readonly string[]>;
   /** The observation of the same document, read in the same call, when the read asked for one. */
@@ -155,6 +157,7 @@ async function readAll(devtools: DevTools, window: AppWindow, context: ReadConte
     ...read,
     selected: new Map(Object.entries(answer.selected).map(([selector, ids]) => [selector, new Set(ids.map(idOf))])),
     ariaHidden: new Set(answer.ids.filter((_, index) => answer.nodes[index]?.ariaHidden === true).map(idOf)),
+    mixed: new Set(answer.ids.filter((_, index) => answer.nodes[index]?.mixed === true).map(idOf)),
     labels,
     ...(answer.screen === undefined ? {} : { screen: built(window, generation, answer, answer.screen, true) }),
   };
@@ -241,6 +244,7 @@ export async function locateIn(
     // The tree carries every element's text, so a text query reads it alone, as web() does.
     textQuery: 'text',
     offTree: (node) => read.ariaHidden.has(node.ref.id),
+    mixed: (node) => read.mixed.has(node.ref.id),
     labels: (node) => read.labels.get(node.ref.id),
     // In the tree's order, which a role query answers in too, so `nth()` picks the same element in both.
     custom: (node, candidates) => {

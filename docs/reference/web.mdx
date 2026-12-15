@@ -5,11 +5,11 @@ description: "API reference for @e2e-dev/web: web() options, the context members
 "twitter:image": "https://e2e.com/docs/images/og/reference/web.png?v=66fee465a4"
 ---
 
-`@e2e-dev/web` is the browser engine. It drives Chromium, Firefox, and WebKit
-through Playwright. A web target names it as its engine with `web()`, and it
-adds browser-only members to `context`, such as `context.route()` and
-`context.cookies()`, the page's own members to every screen, such as
-`screen.evaluate()`, and `app.baseUrl`.
+`@e2e-dev/web` is the browser engine. It drives Chromium directly over CDP,
+and Firefox and WebKit through Playwright. A web target names it as its
+engine with `web()`, and it adds browser-only members to `context`, such as
+`context.route()` and `context.cookies()`, the page's own members to every
+screen, such as `screen.evaluate()`, and `app.baseUrl`.
 
 ```ts title="e2e.config.ts"
 import type { E2EConfig } from 'e2e';
@@ -306,8 +306,6 @@ What survives:
 - `screen.mouse` and `screen.keyboard` stay available without an agent
   observation. Read current geometry and focus with `screen.evaluate`
   before acting.
-- Code that uses [`surfaceOf(context)`](#surfaceof) must read its accessors
-  again after recovery.
 - [`app.logs`](/reference/app#logs), [`app.errors`](/reference/app#errors),
   and each screen's `logs` and `errors` keep entries recorded before the
   reconnect without duplicating them. New entries from a tab continue to
@@ -1467,7 +1465,7 @@ recently active tab if the opener is gone.
 - A tab joins the list when its first page loads. A link to a download,
   a `mailto:` address, or a response with no content never adds a tab.
 - On Chromium, a tab whose opener closed before it loaded still joins the
-  list. A page opened through `surfaceOf(context)` stays out of the list.
+  list.
 - The screencast records the active tab, one video segment per change.
   A tab that closes itself keeps no segment. A provider's recording covers
   every tab.
@@ -1915,11 +1913,6 @@ only in `app.logs`. Its uncaught errors aren't collected.
 - When code throws a value that isn't an `Error`, such as a string,
   `message` holds its whole text. In Chromium, `name` and `stack` are
   empty.
-- In Chromium, a value that a cross-site frame in its own process throws
-  arrives split at its first colon. `name` holds the text before the colon,
-  and `message` the text after it, minus the first character. For
-  `'token:hunter2'`, `name` is `token` and `message` is `unter2`, so
-  redaction can't find a secret split this way.
 - When an unhandled promise rejection happens in WebKit, WebKit sets `name`
   to `Unhandled Promise Rejection`, puts the rejected value as text in
   `message` (such as `Error: rejected`), and leaves `stack` empty.
@@ -1998,8 +1991,9 @@ fresh viewport screenshot.
 
 ## surfaceOf
 
-Returns the live Playwright surface bound to a `web()` context, whether
-it's the test's own `context` or one opened with `launch()`.
+Returns the live Playwright surface bound to a Firefox or WebKit `web()`
+context, whether it's the test's own `context` or one opened with
+`launch()`.
 
 ```ts
 import { surfaceOf } from '@e2e-dev/web';
@@ -2009,12 +2003,12 @@ live!.page();                      // the active Page of this context
 live!.context();                   // its BrowserContext
 ```
 
-- It returns `undefined` for contexts from other engines and unbound values.
+- It returns `undefined` for a Chromium context, since `web()` drives
+  Chromium without Playwright, and for contexts from other engines and
+  unbound values.
 - Each surface stays bound to its own client. Closing that context never
   switches `live.page()` or `live.context()` to another open client.
 - Direct Playwright calls are not recorded as steps, redacted, or masked.
-- After [CDP recovery](#recovering-a-cdp-transport), read the accessors
-  again.
 
 | Throws | When |
 | --- | --- |

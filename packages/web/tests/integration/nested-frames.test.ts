@@ -5,13 +5,10 @@
  * located node's box is in the top-level viewport, as the contract asks.
  */
 
-import type { Page } from 'playwright-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { LocatorExpression } from '@e2e-dev/core/engine';
-import { surfaceOf, web } from '../../src/index.ts';
-import type { PlaywrightSurface } from '../../src/surface.ts';
-import { appAt, call, openHandle, startWorker, type OpenedHandle } from '../helpers/harness.ts';
-import type { WebWorker } from '../../src/worker.ts';
+import { web } from '../../src/index.ts';
+import { testPage, type TestPage, appAt, call, openHandle, startWorker, type OpenedHandle, type AnySurface, type AnyWorker } from '../helpers/harness.ts';
 
 /** Escapes HTML for a double-quoted attribute value, so a document can carry a nested `srcdoc`. */
 function attribute(html: string): string {
@@ -57,26 +54,20 @@ const DEEP_BUTTON = buttonNamed('Deep button');
 
 describe('nested frame locators', () => {
   const engine = web({});
-  let worker: WebWorker;
+  let worker: AnyWorker;
   let opened: OpenedHandle;
-  let handle: PlaywrightSurface;
+  let handle: AnySurface;
   const signal = new AbortController().signal;
   const operation = call({ signal, timeoutMs: 5_000 });
-  let page: Page;
+  let page: TestPage;
 
   beforeAll(async () => {
     ({ worker } = await startWorker(engine, { app: appAt(undefined) }));
     opened = await openHandle(worker);
     handle = opened.handle;
     await handle.navigate({ url: 'about:blank' }, operation);
-    page = surfaceOf(handle)!.page();
+    page = await testPage(handle);
     await page.setContent(HOST_DOCUMENT);
-    await page
-      .frameLocator('#outer')
-      .frameLocator('#inner')
-      .frameLocator('#deep')
-      .getByRole('button', { name: 'Deep button' })
-      .waitFor();
   });
 
   afterAll(async () => {
@@ -88,15 +79,22 @@ describe('nested frame locators', () => {
     const matches = await handle.locate(withinFrames(['#outer', '#inner'], INNER_BUTTON), operation);
     expect(matches.map((node) => node.name)).toEqual(['Inner button']);
     await handle.perform(matches[0]!.ref, { kind: 'tap' }, operation);
-    expect(await page.frameLocator('#outer').frameLocator('#inner').getByRole('button').innerText()).toBe('Inner clicked');
+    expect(await page.evaluate(() => document.querySelector<HTMLIFrameElement>('#outer')!.contentDocument!
+      .querySelector<HTMLIFrameElement>('#inner')!.contentDocument!.querySelector('button')!.innerText)).toBe('Inner clicked');
   });
 
   it('reports a located node\'s box in the top-level viewport, past each frame\'s border and padding', async () => {
     // The inner document's one button, whatever an earlier test renamed it to.
     const button: LocatorExpression = { kind: 'query', query: { kind: 'role', value: { kind: 'string', value: 'button', exact: true } } };
     const [node] = await handle.locate(withinFrames(['#outer', '#inner'], button), operation);
-    // Playwright's own box for the same element, measured through both frames' borders and padding.
-    const expected = (await page.frameLocator('#outer').frameLocator('#inner').getByRole('button').boundingBox())!;
+    const expected = await page.evaluate(() => {
+      const outer = document.querySelector<HTMLIFrameElement>('#outer')!;
+      const inner = outer.contentDocument!.querySelector<HTMLIFrameElement>('#inner')!;
+      const { x, y, width, height } = inner.contentDocument!.querySelector('button')!.getBoundingClientRect();
+      const left = (frame: HTMLIFrameElement) => frame.getBoundingClientRect().left + frame.clientLeft + parseFloat(getComputedStyle(frame).paddingLeft);
+      const top = (frame: HTMLIFrameElement) => frame.getBoundingClientRect().top + frame.clientTop + parseFloat(getComputedStyle(frame).paddingTop);
+      return { x: x + left(outer) + left(inner), y: y + top(outer) + top(inner), width, height };
+    });
     for (const key of ['x', 'y', 'width', 'height'] as const) expect(node!.rect![key]).toBeCloseTo(expected[key], 3);
   });
 
@@ -105,23 +103,23 @@ describe('nested frame locators', () => {
     expect(matches.map((node) => node.name)).toEqual(['Deep button']);
     await expect(handle.locate(withinFrames(['#outer', '#deep'], DEEP_BUTTON), operation)).rejects.toMatchObject({
       code: 'FRAME_NOT_FOUND',
-      message: 'no frame matches #deep',
+      message: 'no frame matches "#deep"',
     });
   });
 
   it('names the inner selector when the outer frame holds no such frame, even though the page does', async () => {
     await expect(handle.locate(withinFrames(['#outer', '#aside'], INNER_BUTTON), operation)).rejects.toMatchObject({
       code: 'FRAME_NOT_FOUND',
-      message: 'no frame matches #aside',
+      message: 'no frame matches "#aside"',
       retryable: true,
     });
   });
 
   it('reports two matching frames inside the outer document as ambiguous, though the page holds one', async () => {
-    expect(await page.locator('.twin').count()).toBe(1);
+    expect(await page.evaluate(() => document.querySelectorAll('.twin').length)).toBe(1);
     await expect(handle.locate(withinFrames(['#outer', '.twin'], INNER_BUTTON), operation)).rejects.toMatchObject({
       code: 'FRAME_AMBIGUOUS',
-      message: '2 frames match .twin',
+      message: '2 frames match ".twin"',
       retryable: false,
     });
   });

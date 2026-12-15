@@ -84,8 +84,14 @@ export interface RawObservedNode extends RawNodeData {
   frame?: number;
   /** Where this iframe's content box sits inside its border box (`rect`); set only for iframes. */
   frameInset?: FrameInset;
-  /** Under `aria-hidden`, so out of the accessibility tree though it may paint; set only in an `all` read. */
+  /** Out of the accessibility tree a role query reads: under `aria-hidden`, which may still paint, or hidden for ARIA as Playwright's role selector reads it; set only in an `all` read. */
   ariaHidden?: true;
+  /**
+   * Its `checked` or `pressed` state is mixed (an indeterminate checkbox, or
+   * `aria-checked` or `aria-pressed` of `mixed`), which a role query reads as
+   * neither true nor false; set only in an `all` read.
+   */
+  mixed?: true;
 }
 
 interface ObservedDocument {

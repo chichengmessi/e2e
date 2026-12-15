@@ -16,8 +16,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { Page } from 'playwright-core';
 import { EngineError } from '@e2e-dev/core/engine';
 import { readThroughNavigation, throughNavigation } from '../../src/navigation-reads.ts';
-import type { WebWorker } from '../../src/worker.ts';
-import { appAt, call, openHandle, startWorker, type OpenedHandle } from '../helpers/harness.ts';
+import { appAt, call, openHandle, startWorker, type OpenedHandle, type AnyWorker, playwrightOf } from '../helpers/harness.ts';
 
 /** The race Playwright reports when the document a read runs in is replaced. */
 const RACE = 'page.evaluate: Execution context was destroyed, most likely because of a navigation';
@@ -59,7 +58,7 @@ describe('readThroughNavigation', () => {
   const operation = (timeoutMs = 10_000) => call({ timeoutMs });
   let server: Server;
   let origin: string;
-  let worker: WebWorker;
+  let worker: AnyWorker;
   let opened: OpenedHandle;
   let page: Page;
 
@@ -81,12 +80,12 @@ describe('readThroughNavigation', () => {
 
   beforeAll(async () => {
     ({ server, origin } = await startServer());
-    ({ worker } = await startWorker({ viewport: { width: 320, height: 200 } }, { app: appAt(`${origin}/`) }));
+    ({ worker } = await startWorker({ browser: 'webkit', viewport: { width: 320, height: 200 } }, { app: appAt(`${origin}/`) }));
   });
 
   beforeEach(async () => {
     opened = await openHandle(worker);
-    page = await opened.handle.ensurePage();
+    page = await playwrightOf(opened.handle).ensurePage();
     await page.goto(`${origin}/page?name=first`);
   });
 

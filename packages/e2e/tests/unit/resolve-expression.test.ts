@@ -84,6 +84,37 @@ describe('resolveExpression', () => {
     expect(resolveExpression({ kind: 'index', source: groups, index: 'last' }, nodes, { offTree })).toEqual(matches.slice(-1));
   });
 
+  it('reads a role query\'s hidden from offTree alone when given, while visible still reads the hidden state', () => {
+    const nodes = [
+      node('empty', { role: 'button', states: { hidden: true } }),
+      node('decorative', { role: 'button' }),
+      node('shown', { role: 'button' }),
+    ];
+    const offTree = (item: SemanticNode) => item.ref.id === 'decorative';
+    const buttons = (visible?: true) => resolveExpression(query('role', 'button', visible === undefined ? {} : { visible }), nodes, { offTree });
+    expect(buttons().map((match) => match.ref.id)).toEqual(['empty', 'shown']);
+    expect(buttons(true).map((match) => match.ref.id)).toEqual(['shown']);
+    expect(resolveExpression(query('role', 'button'), nodes).map((match) => match.ref.id)).toEqual(['decorative', 'shown']);
+  });
+
+  it('matches a node mixed names with neither checked nor pressed state, and leaves other states alone', () => {
+    const nodes = [
+      node('on', { role: 'checkbox', states: { checked: true } }),
+      node('off', { role: 'checkbox', states: { checked: false } }),
+      node('partial', { role: 'checkbox', states: { checked: false, disabled: true } }),
+      node('toggle', { role: 'button', states: { pressed: false } }),
+      node('half', { role: 'button' }),
+    ];
+    const mixed = (item: SemanticNode) => item.ref.id === 'partial' || item.ref.id === 'half';
+    const matching = (role: string, states: object) => resolveExpression(query('role', role, { states }), nodes, { mixed }).map((match) => match.ref.id);
+    expect(matching('checkbox', { checked: true })).toEqual(['on']);
+    expect(matching('checkbox', { checked: false })).toEqual(['off']);
+    expect(matching('checkbox', { disabled: true })).toEqual(['partial']);
+    expect(matching('button', { pressed: false })).toEqual(['toggle']);
+    expect(matching('button', {})).toEqual(['toggle', 'half']);
+    expect(resolveExpression(query('role', 'checkbox', { states: { checked: false } }), nodes).map((match) => match.ref.id)).toEqual(['off', 'partial']);
+  });
+
   it('answers role queries with name filters and skips hidden nodes', () => {
     expect(ids(query('role', 'button'))).toEqual(['back']);
     expect(ids(query('role', 'button', { name: exact('Back') }))).toEqual(['back']);

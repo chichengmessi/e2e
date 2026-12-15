@@ -12,14 +12,61 @@ import type { PlaywrightSurface } from './surface.ts';
 
 const STATE_FORMAT = 'playwright-storage-state';
 
+interface StoredCookie {
+  name: string;
+  value: string;
+  domain: string;
+  path: string;
+  expires?: number;
+  httpOnly?: boolean;
+  secure?: boolean;
+  sameSite?: 'Strict' | 'Lax' | 'None';
+  partitionKey?: string;
+  _crHasCrossSiteAncestor?: boolean;
+}
+
+interface KeyPath {
+  keyPath?: string;
+  keyPathArray?: string[];
+}
+
+interface Store extends KeyPath {
+  name: string;
+  autoIncrement: boolean;
+  indexes: (KeyPath & { name: string; unique: boolean; multiEntry: boolean })[];
+  records: { key?: unknown; keyEncoded?: unknown; value?: unknown; valueEncoded?: unknown }[];
+}
+
+interface Database {
+  name: string;
+  version: number;
+  stores: Store[];
+}
+
+export interface StoredOrigin {
+  origin: string;
+  localStorage: { name: string; value: string }[];
+  indexedDB?: Database[];
+}
+
+export interface StorageSnapshot {
+  cookies: StoredCookie[];
+  origins: StoredOrigin[];
+}
+
+/** Encodes a portable v1 session for context.storage. */
+export function serializeStorageState(state: StorageSnapshot): Blob {
+  return new Blob([JSON.stringify({ format: STATE_FORMAT, version: 1, state })], { type: 'application/json' });
+}
+
 export function storageOf(surface: PlaywrightSurface): EngineStorage {
   return {
     get: (call) => surface.guard(call, 'storage read', async () => {
       const state = await surface.requireContext().storageState({ indexedDB: true });
-      return { data: new Blob([JSON.stringify({ format: STATE_FORMAT, version: 1, state })], { type: 'application/json' }) };
+      return { data: serializeStorageState(state) };
     }),
     set: (storage, call) => surface.mutate(call, 'storage write', async (current) => {
-      const state = storageStateOf(await storage.data.text());
+      const state = parseStorageState(await storage.data.text());
       await surface.replaceStorage(state, current);
     }),
   };
@@ -36,7 +83,7 @@ export async function restoreStorage(context: BrowserContext, state: StorageStat
 }
 
 /** The storage state inside a `storage.get` envelope; anything else is `SESSION_INVALID`. */
-function storageStateOf(data: string): StorageState {
+export function parseStorageState(data: string): StorageState & StorageSnapshot {
   let envelope: unknown;
   try {
     envelope = JSON.parse(data);
@@ -53,7 +100,7 @@ function storageStateOf(data: string): StorageState {
 }
 
 /** Check the envelope contents before Playwright applies browser-specific validation. */
-function isStorageState(data: unknown): data is StorageState {
+function isStorageState(data: unknown): data is StorageState & StorageSnapshot {
   if (!isRecord(data)) return false;
   const { cookies, origins } = data;
   return Array.isArray(cookies) && cookies.every(isCookie) && Array.isArray(origins) && origins.every(isOrigin);
@@ -63,7 +110,7 @@ const SAME_SITE: ReadonlySet<unknown> = new Set(['Strict', 'Lax', 'None']);
 
 function isCookie(cookie: unknown): boolean {
   if (!isRecord(cookie)) return false;
-  const { name, value, domain, path, expires, httpOnly, secure, sameSite, partitionKey } = cookie;
+  const { name, value, domain, path, expires, httpOnly, secure, sameSite, partitionKey, _crHasCrossSiteAncestor } = cookie;
   return (
     typeof name === 'string' &&
     typeof value === 'string' &&
@@ -73,15 +120,18 @@ function isCookie(cookie: unknown): boolean {
     (httpOnly === undefined || typeof httpOnly === 'boolean') &&
     (secure === undefined || typeof secure === 'boolean') &&
     (sameSite === undefined || SAME_SITE.has(sameSite)) &&
-    (partitionKey === undefined || typeof partitionKey === 'string')
+    (partitionKey === undefined || typeof partitionKey === 'string') &&
+    (_crHasCrossSiteAncestor === undefined || typeof _crHasCrossSiteAncestor === 'boolean')
   );
 }
 
-function isOrigin(entry: unknown): boolean {
+/** Checks one origin before applying saved data or accepting a browser read. */
+export function isOrigin(entry: unknown): entry is StoredOrigin {
   if (!isRecord(entry)) return false;
-  const { origin, localStorage, indexedDB } = entry;
+  const { origin, localStorage, indexedDB, opfs } = entry;
   return (
     typeof origin === 'string' &&
+    (opfs === undefined || (Array.isArray(opfs) && opfs.length === 0)) &&
     Array.isArray(localStorage) &&
     localStorage.every((item) => isRecord(item) && typeof item['name'] === 'string' && typeof item['value'] === 'string') &&
     (indexedDB === undefined || everyOf(indexedDB, isDatabase))

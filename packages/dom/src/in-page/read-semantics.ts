@@ -165,6 +165,21 @@ export const readSemanticsFunction = <Mode extends SemanticMode, Registry extend
     return value === null ? null : value.toLowerCase() === 'true';
   };
 
+  /** The roles Playwright's role selector reads `aria-checked` on (`kAriaCheckedRoles`). */
+  const ARIA_CHECKED_ROLES = ['checkbox', 'menuitemcheckbox', 'option', 'radio', 'switch', 'menuitemradio', 'treeitem'];
+
+  /**
+   * Whether the element's `checked` or `pressed` state is mixed, as
+   * Playwright's role selector reads it: an indeterminate checkbox,
+   * `aria-checked="mixed"` on a role that takes it (a native checkbox or
+   * radio keeps its own state), or `aria-pressed="mixed"` on a button.
+   */
+  const isMixed = (el: Element, role: string | null): boolean => {
+    if (el instanceof HTMLInputElement && (el.type === 'checkbox' || el.type === 'radio')) return el.type === 'checkbox' && el.indeterminate;
+    if (role === 'button') return (el.getAttribute('aria-pressed') ?? '').toLowerCase() === 'mixed';
+    return role !== null && ARIA_CHECKED_ROLES.indexOf(role) !== -1 && (el.getAttribute('aria-checked') ?? '').toLowerCase() === 'mixed';
+  };
+
   /** ARIA uses the first recognized token, then native semantics if none is recognized. */
   const explicitRole = memoized((el: Element): string | null => {
     for (const token of (el.getAttribute('role') ?? '').split(/[ \t\n\f\r]+/)) {
@@ -464,6 +479,22 @@ export const readSemanticsFunction = <Mode extends SemanticMode, Registry extend
    * editor-host textbox. A plain `<div contenteditable>` has none.
    */
   const ariaRoleOf = memoized((el: Element): string | null => computeRole(el, false));
+
+  /** Elements whose text is never page text: their content is a script, a style sheet, or markup not in the page. */
+  const UNPAINTED_TEXT_TAGS = ['script', 'style', 'noscript', 'template'];
+
+  /** An element's text content without the text of the elements in `UNPAINTED_TEXT_TAGS`. */
+  const paintableTextOf = (el: Element): string => {
+    let text = '';
+    const walk = (node: Node): void => {
+      for (let child = node.firstChild; child !== null; child = child.nextSibling) {
+        if (child.nodeType === Node.TEXT_NODE || child.nodeType === Node.CDATA_SECTION_NODE) text += (child as CharacterData).data;
+        else if (child.nodeType === Node.ELEMENT_NODE && UNPAINTED_TEXT_TAGS.indexOf((child as Element).localName) === -1) walk(child);
+      }
+    };
+    walk(el);
+    return text;
+  };
 
   /** Rendered text as a person sees it: innerText, aria-hidden glyphs included. */
   const textOf = (el: Element): string => {
@@ -1321,6 +1352,43 @@ export const readSemanticsFunction = <Mode extends SemanticMode, Registry extend
   });
 
   /**
+   * Whether a role query leaves the element out as hidden, as Playwright's
+   * role selector reads it (`isElementHiddenForAria`): `display: none` on it
+   * or above it, `aria-hidden`, a `visibility` other than `visible`, content
+   * `checkVisibility()` skips, or a light child no slot draws. A box with no
+   * size still counts, so an empty `role="button"` or an `<option>` of a
+   * closed `<select>` (which no `visibility` hides either) is in the tree.
+   */
+  const isHiddenForAria = memoized((el: Element): boolean => {
+    const tag = el.localName;
+    if (tag === 'style' || tag === 'script' || tag === 'noscript' || tag === 'template') return true;
+    const style = styleOf(el);
+    if (style === undefined) return true;
+    const isSlot = tag === 'slot';
+    if (style.display === 'contents' && !isSlot) {
+      for (let child = el.firstChild; child !== null; child = child.nextSibling) {
+        if (child instanceof Element && !isHiddenForAria(child)) return false;
+        if (child.nodeType === Node.TEXT_NODE && isVisibleText(child)) return false;
+      }
+      return true;
+    }
+    if (isOutOfAriaTree(el)) return true;
+    if (isSlot || (tag === 'option' && el.closest('select') !== null)) return false;
+    if (style.visibility !== 'visible') return true;
+    return typeof el.checkVisibility === 'function' ? !el.checkVisibility() : isSkippedContent(el) || isInClosedDetails(el);
+  });
+
+  /** `display: none` or `aria-hidden` on the element or any element above it across shadow hosts, or an unslotted light child. */
+  const isOutOfAriaTree = memoized((el: Element): boolean => {
+    const parent = el.parentElement;
+    if (parent !== null && shadowRootOf(parent) !== null && el.assignedSlot === null) return true;
+    const style = styleOf(el);
+    if (style === undefined || style.display === 'none' || (el.getAttribute('aria-hidden') ?? '').toLowerCase() === 'true') return true;
+    const above = parentOrHostOf(el);
+    return above !== null && isOutOfAriaTree(above);
+  });
+
+  /**
    * True for a checkbox or radio hidden only by having no box, under a shown
    * label of its own that draws it, as in Element Plus. Chrome's tree keeps
    * such an input, and without it the model reads the label text with no
@@ -1966,6 +2034,11 @@ export const readSemanticsFunction = <Mode extends SemanticMode, Registry extend
     let text: string;
     if (secure) text = '';
     else if (projection.lineText) text = lineTextOf(el);
+    // innerText leaves out the text of a `visibility: hidden` element, which it still lays out; its text content is
+    // what a browser's text query reads, as innerText itself answers for an element that is not rendered at all. Only
+    // `visibility` takes this way: a box with no size (a `<body>` whose content is all positioned) still has
+    // innerText, and its text content would carry the source of its inline scripts and styles.
+    else if (style === undefined || style.visibility !== 'visible') text = paintableTextOf(el);
     else text = textOf(el);
     if (projection.textLimit !== null) text = text.slice(0, projection.textLimit);
 
@@ -2131,6 +2204,11 @@ export const readSemanticsFunction = <Mode extends SemanticMode, Registry extend
   if (options.mode.kind === 'all') {
     const { keep } = options;
     const { filter, countSkipped = false } = options.mode;
+    /** Marks what a role query reads of a listed node beside its states: whether it is out of the accessibility tree, and whether it is mixed. */
+    const markRoleRead = (node: RawObservedNode, el: Element, ariaHidden: boolean): void => {
+      if (ariaHidden || (isHidden(el) && isHiddenForAria(el))) node.ariaHidden = true;
+      if (isMixed(el, node.role)) node.mixed = true;
+    };
     if (filter !== undefined) {
       // Candidate-filtered locator read: skips getComputedStyle, describe, and
       // serialization for elements that cannot match the query.
@@ -2173,19 +2251,15 @@ export const readSemanticsFunction = <Mode extends SemanticMode, Registry extend
       };
       const includeCandidate = (el: Element, parent: number, tag: string, ariaHidden: boolean): number | undefined => {
         const style = styleOf(el);
-        if (filter.kind === 'role') {
-          if (isHidden(el)) {
-            if (!(el instanceof HTMLInputElement && (el.type === 'checkbox' || el.type === 'radio'))) return undefined;
-            if (isDropped(el) || !isDrawnByLabel(el, style)) return undefined;
-          }
-        }
+        // A role query reads hidden as the accessibility tree does, so a box with no size stays a candidate.
+        if (filter.kind === 'role' && isHidden(el) && isHiddenForAria(el)) return undefined;
         if (nodes.length >= maxNodes) {
           truncated = true;
           return undefined;
         }
         const index = include(el, parent, style);
         const node = nodes[index]!;
-        if (ariaHidden) node.ariaHidden = true;
+        markRoleRead(node, el, ariaHidden);
         if (node.states.hidden && !isDropped(el) && isDrawnByLabel(el, style)) node.states.hidden = false;
         if (tag === 'iframe') markFrame(node, el, style);
         return index;
@@ -2295,7 +2369,7 @@ export const readSemanticsFunction = <Mode extends SemanticMode, Registry extend
         }
         index = include(el, parent, style);
         const node = nodes[index]!;
-        if (ariaHidden) node.ariaHidden = true;
+        markRoleRead(node, el, ariaHidden);
         // The observation lists such an input as shown, and a role query has to find what the model was shown.
         // It lists none the tree walk drops whole (`display: none`, `aria-hidden`, inert), so those stay hidden here.
         if (node.states.hidden && !dropped && isDrawnByLabel(el, style)) node.states.hidden = false;
@@ -2315,7 +2389,7 @@ export const readSemanticsFunction = <Mode extends SemanticMode, Registry extend
     const rootStyle = styleOf(element);
     const rootIndex = include(element, -1, rootStyle);
     const root: Above = { unread: false, dropped: hidesSubtree(element, rootStyle), ariaHidden: (element.getAttribute('aria-hidden') ?? '').toLowerCase() === 'true' };
-    if (root.ariaHidden) nodes[rootIndex]!.ariaHidden = true;
+    markRoleRead(nodes[rootIndex]!, element, root.ariaHidden);
     for (const child of childrenOf(element)) walkAll(child, rootIndex, root);
     return observation() as SemanticResult<Mode, Registry>;
   }
