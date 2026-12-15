@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { launch, type Context } from '@e2e-dev/core';
 import type { SemanticNode } from '@e2e-dev/core/engine';
 import { web } from '../../src/index.ts';
+import { closeRemoteChrome, launchRemoteChrome, type RemoteChrome } from '../helpers/cdp-host.ts';
 import { appAt, call, openHandle, startWorker } from '../helpers/harness.ts';
 
 /** Two 100 by 40 buttons side by side, each recording a click on it in `window.clicked`. */
@@ -177,5 +178,44 @@ describe('an iframe a CSS transform draws', () => {
       await opened.close();
       await worker.dispose({ signal: AbortSignal.timeout(30_000) });
     }
+  });
+});
+
+describe('an out-of-process iframe a CSS transform draws', () => {
+  // The page and its frame are on two sites, so a browser that isolates sites draws the frame in another process.
+  const server = createServer((request, response) => {
+    const port = request.socket.localPort;
+    response.writeHead(200, { 'content-type': 'text/html' });
+    response.end(
+      request.url === '/'
+        ? `<!doctype html><style>body{margin:0}</style><script>window.clicked = []; addEventListener('message', (event) => clicked.push(event.data))</script><iframe style="display:block;border:0;width:200px;height:40px;margin:50px;rotate:0deg" src="http://localhost:${port}/frame"></iframe>`
+        : "<style>body{margin:0}button{display:block;float:left;width:100px;height:40px;margin:0;border:0}</style><button onclick='parent.postMessage(this.textContent, `*`)'>Left</button><button onclick='parent.postMessage(this.textContent, `*`)'>Right</button>",
+    );
+  });
+
+  let chrome: RemoteChrome;
+  let host: Context<ReturnType<typeof web>>;
+
+  beforeAll(async () => {
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    if (address === null || typeof address === 'string') throw new Error('test server has no port');
+    chrome = await launchRemoteChrome(['--site-per-process']);
+    host = await launch(web({ connect: { cdpEndpoint: () => chrome.endpoint } }), { app: { url: `http://127.0.0.1:${address.port}` } });
+  }, 60_000);
+
+  afterAll(async () => {
+    await host?.close();
+    if (chrome !== undefined) await closeRemoteChrome(chrome);
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+
+  it('taps a position in an element of a frame a transform draws upright', async () => {
+    await using session = await host.create();
+    await session.screen.navigate('/');
+    const right = session.screen.frameLocator('iframe').getByRole('button', 'Right');
+    expect(await right.boundingBox()).toEqual({ x: 150, y: 50, width: 100, height: 40 });
+    await right.tap({ position: { x: 10, y: 10 } });
+    await expect.poll(() => session.screen.evaluate<string[]>('window.clicked')).toEqual(['Right']);
   });
 });
