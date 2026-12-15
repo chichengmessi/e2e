@@ -13,7 +13,7 @@ import { LocatorEngine } from '@e2e-dev/core/lib/locator/engine';
 import { createAttemptArtifacts, writeScreenshot, type AttemptArtifacts } from '@e2e-dev/core/lib/run/artifacts';
 import { AttemptBudget } from '@e2e-dev/core/lib/run/budget';
 import { createEngineMembers } from '@e2e-dev/core/lib/run/client';
-import { outputLayout } from '@e2e-dev/core/lib/run/output';
+import { outputLayout } from '../output.ts';
 import { sessionRecordings } from '@e2e-dev/core/lib/run/recordings';
 import { StepRecorder } from '@e2e-dev/core/lib/run/steps';
 import type { SessionCatalog } from '../../session-tools/catalog.ts';
@@ -36,6 +36,7 @@ type Attachment = {
 
 /** What a held test's tool calls run with: the attempt's runtime, its target, and how the run was started. */
 type HeldTestToolsOptions = {
+  readonly output: string;
   readonly runtime: AgentContext;
   readonly runId: string;
   readonly target: ResolvedTarget;
@@ -365,7 +366,7 @@ export class HeldTestTools {
         startVideo,
         stopVideo,
         attemptDir: artifacts.dir,
-        outDir: outputLayout(config.output).videos(sessionId),
+        outDir: outputLayout(this.options.output).videos(sessionId),
         operation: (timeoutMs) => ({
           signal: AbortSignal.timeout(timeoutMs),
           timeoutMs,
@@ -411,7 +412,7 @@ export class HeldTestTools {
       /** Keeps observed pixels as an artifact of the attachment. */
       attachScreenshot: async (pixels, label) => {
         screenshots ??= createAttemptArtifacts({
-          artifactsRoot: outputLayout(config.output).results,
+          artifactsRoot: outputLayout(this.options.output).results,
           segments: ['mcp', sessionId],
           attemptId: sessionId,
         });

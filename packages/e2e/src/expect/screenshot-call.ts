@@ -9,7 +9,7 @@ import { checkStepTimeout } from '@e2e-dev/core/lib/internal/time';
 import { isPlainObject, rejectUnknownOptions } from '@e2e-dev/core/lib/internal/options';
 import { parseScreenshotRegion, type ScreenshotRegion } from '@e2e-dev/core/lib/internal/screenshot-region';
 import { locatorInternals, ownedLocator, type ScreenContext } from '@e2e-dev/core/lib/locator/screen';
-import type { ScreenshotContext } from '@e2e-dev/core/lib/run/screenshots';
+import type { ScreenshotContext } from '../run/screenshots.ts';
 import type { ScreenshotAssertionOptions } from '../types/expect.ts';
 
 /** One checked call. */

@@ -12,7 +12,6 @@ import type { TargetSession } from '../engine/surface.ts';
 import type { DebugTrace } from '../internal/debug.ts';
 import { didYouMean } from '../internal/suggest.ts';
 import { ConfigurationError, TestError } from '../internal/errors.ts';
-import type { ScreenshotContext } from './screenshots.ts';
 import { resolveSecretValue, sessionLedger } from './secrecy.ts';
 import { appLifecycle, createApp, type AppLifecycle } from './app.ts';
 import { engineStepFactory } from './engine-steps.ts';
@@ -100,7 +99,6 @@ export interface ClientEnvironment {
   readonly debug?: DebugTrace;
   /** Model adapters, checked once on the first `agent` acquisition. */
   readonly models: ModelAdapters;
-  readonly screenshots?: ScreenshotContext | undefined;
   /** Service values supplied by the caller. Empty when omitted. */
   readonly services?: Readonly<Record<string, unknown>> | undefined;
 }
@@ -128,8 +126,6 @@ interface ScreenWiring {
   /** The session's secret ledger, which `screen.tree()` passes its text through. */
   readonly redaction: NodeRedaction;
   readonly appBase: ResolvedTarget['app']['base'];
-  /** Where `toHaveScreenshot` keeps screenshots; only a test has them. */
-  readonly screenshots?: ScreenshotContext | undefined;
 }
 
 /**
@@ -164,7 +160,6 @@ export function createScreenContext(wiring: ScreenWiring): ScreenContext {
         maxBytes: config.limits.maxObservationBytes,
         appOrigin: wiring.appBase?.origin,
       }).text,
-    ...(wiring.screenshots === undefined ? {} : { screenshots: wiring.screenshots }),
   };
 }
 
@@ -197,7 +192,6 @@ function clientSurface(environment: EngineMemberEnvironment) {
     artifacts: environment.artifacts,
     redaction: ledger,
     appBase: environment.target.app.base,
-    screenshots: environment.screenshots,
   });
   const { engine } = screenContext;
   /** What the engine adds over the session (`Engine.extend`), built on first read, with its steps in this attempt. */
@@ -355,7 +349,7 @@ function withEngineTools(
 }
 
 /** What an engine's context members are built from: the session, and the step recorder and budget their calls run under. */
-type EngineMemberEnvironment = Pick<ClientEnvironment, 'config' | 'target' | 'session' | 'steps' | 'budget' | 'runId' | 'attemptId' | 'artifacts' | 'screenshots'>;
+type EngineMemberEnvironment = Pick<ClientEnvironment, 'config' | 'target' | 'session' | 'steps' | 'budget' | 'runId' | 'attemptId' | 'artifacts'>;
 
 /** A context over one session, outside any attempt's fixtures. */
 export interface EngineMembers {

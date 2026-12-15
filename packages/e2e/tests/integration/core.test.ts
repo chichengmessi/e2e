@@ -1,7 +1,7 @@
 /** `e2e/core` (`@e2e-dev/core`): launched contexts, storage, secrets, timeouts, link bases, and the agent's cache. */
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { afterEach, aroundEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { StepExecutor, StepExecutorContext } from '@e2e-dev/core/lib/agent/executor';
 import { createProjectTools, defineTool, getToolContext } from '@e2e-dev/core/agent';
 import { unique } from '@e2e-dev/core/lib/params';
@@ -10,6 +10,7 @@ import { jsonSchema } from 'ai';
 import { z } from 'zod';
 import { launch, prepare, secrets, type Context, type Engine, type SessionEvent, type WindowContext } from '@e2e-dev/core';
 import { defineEngine, type EngineExtension } from '@e2e-dev/core/engine';
+import { launchSession } from '@e2e-dev/core/lib/run/automation-session';
 import { startHost } from '@e2e-dev/core/lib/run/standalone';
 import { resolveProjectConfig } from '../../src/config/project.ts';
 import { createFakeEngine, FAKE_APP, FAKE_STORAGE, type FakeEngineHandle } from '../helpers/fake-engine.ts';
@@ -20,6 +21,7 @@ import { gate } from '../helpers/gate.ts';
 import { installFakeLoopModel, nodeIdFor } from '../helpers/fake-loop-model.ts';
 import { scripted, shop } from '../helpers/core-shop.ts';
 import type { ScriptedNode } from '../helpers/scripted-scene.ts';
+import { withAcceleratedClock } from '../helpers/accelerated-clock.ts';
 
 const PROJECTS = path.join(import.meta.dirname, '..', 'tmp-projects');
 
@@ -160,12 +162,13 @@ describe('e2e/core', { timeout: 60_000 }, () => {
   it('retires a runtime when a failed launch cannot dispose of its handle', async () => {
     const fake = createFakeEngine({ onClose: () => { throw new Error('isolation did not close'); }, platform: 'kiosk' });
     const resolved = resolveProjectConfig({ targets: [{ name: 'kiosk', engine: fake.engine, app: FAKE_APP }] }, { projectRoot: dir, env: {} });
-    const worker = await startHost({ config: resolved, target: resolved.targets[0]!, headed: false, signal: new AbortController().signal }, (id) => ({ testId: id, segments: [id] }));
-    await expect(worker.openSession({
-      signal: new AbortController().signal,
-      environment: () => { throw new Error('fixtures broke'); },
-    })).rejects.toThrow('fixtures broke');
-    const reuse = await worker.openSession({ signal: new AbortController().signal }).then(() => 'opened', (cause: unknown) => cause);
+    const worker = await startHost({ config: resolved, target: resolved.targets[0]!, headed: false, signal: new AbortController().signal });
+    const output = (id: string) => ({ testId: id, artifactsRoot: dir, segments: [id] });
+    await expect(launchSession(worker, {
+      output, signal: new AbortController().signal,
+      createCache: () => { throw new Error('profile rejected'); },
+    })).rejects.toThrow('profile rejected');
+    const reuse = await launchSession(worker, { output, signal: new AbortController().signal }).then(() => 'opened', (cause: unknown) => cause);
     expect(reuse).toMatchObject({ code: 'ENGINE_FAILURE' });
     expect((await worker.close()).map((error) => error.message).join('\n')).toContain('isolation did not close');
     expect(fake.stats()).toMatchObject({ opens: 1, closes: 1, disposes: 1 });
@@ -184,10 +187,10 @@ describe('e2e/core', { timeout: 60_000 }, () => {
   });
 
   it('closes an e2e mcp test whose beforeAll hook failed with no close errors, and the engine opens again', async () => {
-    const attemptModule = new URL('../../dist/mcp/attempt.js', import.meta.url).href;
+    const attemptModule = new URL('../../dist/mcp/standalone.js', import.meta.url).href;
     const standaloneTestModule = new URL('../../dist/run/standalone-test.js', import.meta.url).href;
     const resolveRunModule = new URL('../../dist/config/resolve-run.js', import.meta.url).href;
-    const { openStandaloneAttempt } = (await import(attemptModule)) as typeof import('../../src/mcp/attempt.ts');
+    const { openStandaloneSession } = (await import(attemptModule)) as typeof import('../../src/mcp/standalone.ts');
     const { selectStandaloneTest } = (await import(standaloneTestModule)) as typeof import('../../src/run/standalone-test.ts');
     const { resolveConfig } = (await import(resolveRunModule)) as typeof import('../../src/config/resolve-run.ts');
     writeFileSync(path.join(dir, 'hooks.e2e.ts'), `import { beforeAll, test } from 'e2e';
@@ -197,15 +200,15 @@ test('needs db', async () => {});
     const fake = createFakeEngine({ platform: 'kiosk' });
     const resolved = resolveConfig({ targets: [{ name: 'kiosk', engine: fake.engine, app: FAKE_APP }], tests: ['hooks.e2e.ts'] }, { projectRoot: dir, env: {} });
     const selected = await selectStandaloneTest(resolved, resolved.targets[0]!, 'hooks.e2e.ts', 'before-all-test');
-    const mcpAttempt = await openStandaloneAttempt({
+    const mcpSession = await openStandaloneSession({
       config: resolved, target: resolved.targets[0]!, headed: false, env: {}, signal: new AbortController().signal, timeoutMs: 60_000, test: selected,
     });
     let closeErrors: readonly unknown[];
     try {
-      const outcome = await mcpAttempt.test!.run();
+      const outcome = await mcpSession.test!.run();
       expect(outcome.status).toBe('failed');
     } finally {
-      closeErrors = await mcpAttempt.close();
+      closeErrors = await mcpSession.close();
     }
     expect(closeErrors).toEqual([]);
 
@@ -497,6 +500,8 @@ test('needs db', async () => {});
 
   describe('context.agent', () => {
     describe('project tools on a cached run', () => {
+      aroundEach(withAcceleratedClock);
+
       type Tools = Record<string, ReturnType<typeof defineTool>>;
       /** One model turn of the checkout: add to cart, a tool call, or check the coupon and pay (two actions). */
       type Turn = 'add' | 'pay' | { readonly toolName: string; readonly input: Record<string, unknown> };

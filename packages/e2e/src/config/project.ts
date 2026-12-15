@@ -14,7 +14,7 @@ import { isRecord } from '@e2e-dev/core/lib/internal/objects';
 import { boundedInt, describeValue, optionalBoolean, timerMs } from '@e2e-dev/core/lib/config/validate';
 import type { ArtifactStore, ArtifactsConfig, CacheMode, ModelInstance, PassOptions } from '@e2e-dev/core/lib/types';
 import type { ProjectConfig, RecordingMode } from '../types/project.ts';
-import { resolveSnapshotPathTemplate } from '@e2e-dev/core/lib/config/snapshot-path';
+import { resolveSnapshotPathTemplate } from './snapshot-path.ts';
 import { isModelInstance, runLimits } from '@e2e-dev/core/lib/config/agent';
 import { basicAuthPasswords, checkBasicAuthSecrets } from '@e2e-dev/core/lib/config/basic-auth';
 import { isCiMode, resolveAgents, resolveCacheConfig, resolveSecrets, withProjectSecrets, type CacheDirSource, type ResolvedConfig as AutomationConfig } from '@e2e-dev/core/lib/config/resolve';
@@ -25,6 +25,10 @@ export { isCiMode, resolveAvailableSecrets, type ResolvedCredential, type Resolv
 export type { PortAssignments, ResolvedTarget } from './targets.ts';
 
 export interface ResolvedConfig extends AutomationConfig {
+  /** Host store every produced artifact is handed to; undefined keeps files local only. */
+  readonly artifactStore: ArtifactStore | undefined;
+  /** Absolute directory the run writes its results to: `--output`, else the config's `output`, else `<projectRoot>/.e2e`. */
+  readonly output: string;
   readonly projectId: string;
   readonly configPath: string | undefined;
   readonly targets: readonly ResolvedTarget[];

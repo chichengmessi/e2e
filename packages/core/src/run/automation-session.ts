@@ -3,7 +3,6 @@ import type { ExecutorAttempt } from '../agent/executor.ts';
 import type { AgentContext } from '../agent/invocation.ts';
 import type { ResolvedConfig, ResolvedTarget } from '../config/resolve.ts';
 import type { TargetSession } from '../engine/surface.ts';
-import type { DebugTrace } from '../internal/debug.ts';
 import { classifyError, ConfigurationError, InfrastructureError, serializeError, TestTimeoutError, type E2EError, type SerializedError } from '../internal/errors.ts';
 import { uuidv7 } from '../internal/ids.ts';
 import { Deadline, MAX_TIMER_MS, withTimeout } from '../internal/time.ts';
@@ -14,9 +13,17 @@ import { createClient, type Client, type ClientEnvironment } from './client.ts';
 import { routeDownloads } from './downloads.ts';
 import { redactForSession, sessionLedger } from './secrecy.ts';
 import { StepRecorder, type StepRecorderOptions } from './steps.ts';
+import type { ArtifactStore } from '../types.ts';
 import { ModelAdapters } from './model-adapters.ts';
 
-export interface StandaloneSessionOptions {
+interface SessionOutput {
+  readonly testId: string;
+  readonly artifactsRoot: string;
+  readonly segments: readonly string[];
+  readonly store?: ArtifactStore | undefined;
+}
+
+interface SessionOptions {
   readonly overrides?: object | undefined;
   readonly parentBudget?: AttemptBudget;
   readonly signal: AbortSignal;
@@ -24,12 +31,16 @@ export interface StandaloneSessionOptions {
   readonly timeoutMs?: number | undefined;
   readonly agent?: string | undefined;
   readonly onProgress?: StepRecorderOptions['onProgress'];
-  /**
-   * The record of the attempt this session is one context of, in place of a
-   * record of its own: a context `launch()` makes files its steps
-   * and artifacts in its test's. That recorder controls progress and redaction.
-   */
-  readonly report?: SessionReport | undefined;
+  /** Standalone clients own their output. A borrowed report owns its steps and uploads. */
+  readonly output: ((id: string) => SessionOutput) | (SessionReport & {
+    readonly parent: Pick<ExecutorAttempt, 'testId' | 'index' | 'titlePath'>;
+  });
+  readonly models?: ModelAdapters;
+  /** Bind replay only after the engine has accepted the launch. */
+  createCache?(): ClientEnvironment['cache'];
+  readonly agentContext?: string | undefined;
+  /** An opened handle can leave a video even if client construction fails. */
+  onSessionOpen?(): void;
   /**
    * Makes closing the way the session's owner cancels what runs on it.
    * Absent, a step still running at close was not awaited and fails the
@@ -47,12 +58,6 @@ export interface StandaloneSessionOptions {
   readonly state?: RestoredState | undefined;
   /** The video this session records; absent records none. Kept always: a session's close records it as passed. */
   readonly video?: SessionPlan['video'] | undefined;
-  /**
-   * What the session's fixtures are built from over the attempt's own inputs,
-   * given those: a context `launch()` makes is given its test's
-   * agent, cache, and screenshots here, so its one fixture graph has them.
-   */
-  readonly environment?: ((own: SessionEnvironment) => Partial<ClientEnvironment>) | undefined;
 }
 
 /** A record a session files into as one context of its attempt, given what only the session knows. */
@@ -61,14 +66,11 @@ export interface SessionReport {
   artifacts(own: Pick<ContextArtifacts, 'currentStepId' | 'ledger'>): AttemptArtifacts;
 }
 
-/** The inputs an attempt's own fixtures are built from, but for its budget and agent context. */
-export type SessionEnvironment = Omit<ClientEnvironment, 'budget' | 'agentContext'>;
-
 export interface AutomationSession {
   readonly runId: string;
   readonly attemptId: string;
   readonly client: Client;
-  readonly environment: SessionEnvironment;
+  readonly environment: ClientEnvironment;
   readonly agentRuntime: AgentContext;
   readonly session: TargetSession;
   readonly steps: StepRecorder;
@@ -85,31 +87,19 @@ export interface AutomationSession {
   close(): Promise<readonly SerializedError[]>;
 }
 
-/** Where an attempt's results go, and the test id its records carry. */
-export interface AttemptIdentity {
-  readonly testId: string;
-  /** Directory segments under the results root. */
-  readonly segments: readonly string[];
-}
-
-export type SessionIdentity = (id: string) => AttemptIdentity;
-
 export interface SessionHost extends Pick<SessionPlan, 'onEvent' | 'holdSecrets'> {
   readonly config: ResolvedConfig;
   readonly target: ResolvedTarget;
   readonly runId: string;
   readonly engine: EngineHost;
   readonly services: Readonly<Record<string, unknown>>;
-  readonly resultsDir: string;
-  readonly debug: DebugTrace;
-  /** An opened session can leave a video even if client setup fails. */
-  onSessionOpen?(): void;
+  onLaunchCleanup(error: SerializedError): void;
   /** Aborts when the host closes or its caller cancels it. */
   readonly signal: AbortSignal;
 }
 
 /** Validates session opening options before reserving the host's slot. */
-function checkStandaloneOptions(host: Pick<SessionHost, 'signal'>, options: StandaloneSessionOptions): void {
+function checkStandaloneOptions(host: Pick<SessionHost, 'signal'>, options: SessionOptions): void {
   if (host.signal.aborted || options.signal.aborted) {
     throw new InfrastructureError('CANCELLED', 'opening the session was cancelled');
   }
@@ -121,9 +111,7 @@ function checkStandaloneOptions(host: Pick<SessionHost, 'signal'>, options: Stan
 /** A failed open cleans up its own handle. The host retires a runtime when that cleanup fails. */
 export async function launchSession(
   host: SessionHost,
-  identify: SessionIdentity,
-  options: StandaloneSessionOptions,
-  onLaunchCleanup: (error: SerializedError) => void,
+  options: SessionOptions,
 ): Promise<AutomationSession> {
   checkStandaloneOptions(host, options);
   const { config, target, engine, runId } = host;
@@ -132,8 +120,9 @@ export async function launchSession(
   const attemptSignal = AbortSignal.any([host.signal, options.signal, end.signal]);
   let session: TargetSession | undefined;
   const redact = (text: string): string => redactForSession(session, config.allSecrets, text);
-  const identity = identify(attemptId);
-  const steps = options.report?.steps({ redact, signal: attemptSignal }) ?? new StepRecorder(attemptId, {
+  const output = typeof options.output === 'function' ? options.output(attemptId) : options.output;
+  const shared = 'parent' in output;
+  const steps = shared ? output.steps({ redact, signal: attemptSignal }) : new StepRecorder(attemptId, {
     maxEventsPerStep: config.limits.maxEventsPerStep, projectRoot: config.projectRoot, redact, signal: attemptSignal,
     ...(options.onProgress === undefined ? {} : { onProgress: options.onProgress }),
     ...(options.redactThrown === true ? { redactThrown: true } : {}),
@@ -141,10 +130,10 @@ export async function launchSession(
   steps.owner = 'the session';
   const ledger = () => session === undefined ? undefined : sessionLedger(session, config.allSecrets);
   const currentStepId = () => steps.currentStepId;
-  const artifacts = options.report?.artifacts({ currentStepId, ledger }) ?? createAttemptArtifacts({
-    artifactsRoot: host.resultsDir, segments: identity.segments, attemptId, currentStepId, ledger,
-    ...(config.artifactStore === undefined ? {} : { store: config.artifactStore }),
-    identity: { runId, testId: identity.testId, attemptId },
+  const artifacts = shared ? output.artifacts({ currentStepId, ledger }) : createAttemptArtifacts({
+    artifactsRoot: output.artifactsRoot, segments: output.segments, attemptId, currentStepId, ledger,
+    ...(output.store && { store: output.store }),
+    identity: { runId, testId: output.testId, attemptId },
   });
   const attemptErrors: SerializedError[] = [];
   const recordFailure = (cause: unknown, phase: 'body' | 'cleanup'): void => {
@@ -152,7 +141,7 @@ export async function launchSession(
   };
   const video = options.video;
   const failed = (cause: unknown): never => {
-    for (const error of attemptErrors) onLaunchCleanup(error);
+    for (const error of attemptErrors) host.onLaunchCleanup(error);
     throw cause;
   };
   try {
@@ -161,7 +150,7 @@ export async function launchSession(
       (cause) => recordFailure(cause, 'cleanup'),
     );
   } catch (cause) { return failed(cause); }
-  host.onSessionOpen?.();
+  options.onSessionOpen?.();
   const opened = session;
   const closeOpened = () => engine.closeSession(opened, {
     video: video && { policy: video, keep: true },
@@ -177,15 +166,19 @@ export async function launchSession(
   const timeoutMs = options.timeoutMs ?? Number.POSITIVE_INFINITY;
   const deadline = new Deadline(timeoutMs);
   const budget = new AttemptBudget(attemptSignal, deadline, options.parentBudget);
-  const attempt: ExecutorAttempt = { testId: identity.testId, attemptId, titlePath: [], index: 0, signal: end.signal, memory: new Map<string, unknown>() };
-  const environment = {
-    config, target, session: opened, steps, runId, attemptId, attempt, artifacts: artifacts.sink,
-    priorSteps: () => steps.completed(), agent: options.agent,
-    models: new ModelAdapters((error) => recordFailure(error, 'body')), debug: host.debug, services: host.services,
-  } satisfies SessionEnvironment;
+  const { testId, titlePath, index } = shared ? output.parent : { testId: output.testId, titlePath: [], index: 0 };
+  const attempt: ExecutorAttempt = { testId, attemptId, titlePath, index, signal: end.signal, memory: new Map() };
+  let environment: ClientEnvironment;
   let acquired: Client;
   try {
-    acquired = createClient({ ...environment, budget, agentContext: undefined, ...options.environment?.(environment) });
+    const cache = options.createCache?.();
+    environment = {
+      config, target, session: opened, steps, runId, attemptId, attempt, artifacts: artifacts.sink,
+      priorSteps: () => steps.completed(), agent: options.agent, budget, agentContext: options.agentContext,
+      models: options.models ?? new ModelAdapters((error) => recordFailure(error, 'body')), debug: engine.debug, services: host.services,
+      ...(cache && { cache }),
+    };
+    acquired = createClient(environment);
   } catch (cause) {
     end.abort();
     await closeOpened();
@@ -245,7 +238,7 @@ export async function launchSession(
       opened.downloads.route(undefined);
       steps.appLogs.close();
       // Only the report owner can drain the shared queue of artifact uploads.
-      if (!options.report) {
+      if (!shared) {
         try { await artifacts.settle(); } catch (cause) { recordFailure(cause, 'cleanup'); }
       }
       return attemptErrors;
