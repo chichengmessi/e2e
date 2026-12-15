@@ -7,7 +7,7 @@ import { didYouMean } from '../internal/suggest.ts';
 import { isStepExecutor } from '../agent/executor.ts';
 import { isRecord } from '../internal/objects.ts';
 import { describeValue } from './validate.ts';
-import type { ArtifactStore, CacheMode, SecretProvider, SecretPurpose, CacheStore, AgentsConfig, CacheConfig, CredentialConfig, SecretsConfig } from '../types.ts';
+import type { CacheMode, SecretProvider, SecretPurpose, CacheStore, AgentsConfig, CacheConfig, CredentialConfig, SecretsConfig } from '../types.ts';
 import { resolveAgentConfig, type ResolvedAgentConfig, type ResolvedLimits } from './agent.ts';
 import { TARGET_NAME_PATTERN } from './targets.ts';
 import { declaredBasicAuthPasswords, registerBasicAuthPasswords, type BasicAuthPassword } from './basic-auth.ts';
@@ -41,10 +41,6 @@ export interface ResolvedConfig {
   readonly actionTimeout: number;
   readonly assertionTimeout: number;
   readonly cleanupTimeout: number;
-  /** Host store every produced artifact is handed to; undefined keeps files local only. */
-  readonly artifactStore: ArtifactStore | undefined;
-  /** Absolute directory the run writes its results to: `--output`, else the config's `output`, else `<projectRoot>/.e2e`. */
-  readonly output: string;
   readonly agentNames: readonly string[];
   /** The first of `agentNames`: the run's agent where exactly one is wanted (`e2e explore`). */
   readonly agent: ResolvedAgentConfig;

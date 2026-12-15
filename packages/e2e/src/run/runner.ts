@@ -52,7 +52,7 @@ import { pauseEvents, type BeforeStep } from './step-hold.ts';
 import { hostReporters } from './reporter-host.ts';
 import { buildWorkPlans, nonRunResult, orderWorkPlans, plannedSlots, withWorkerCap, type TargetWorkPlan, type TimeLimit, type WorkOrder } from './units.ts';
 import { SessionStore } from './sessions.ts';
-import { outputLayout } from '@e2e-dev/core/lib/run/output';
+import { outputLayout } from './output.ts';
 import type { RunnerOutput } from './process-output.ts';
 import { refuseBun } from './public-ownership.ts';
 import { processSecrets, redactProviderKeys, registerProviderKeys, registerStaticSecrets, staticOutputLedger } from '@e2e-dev/core/lib/run/secrecy';
@@ -73,7 +73,7 @@ import { detectCi, redactCi, type CiInfo } from '../internal/ci.ts';
 import { machineInfo, runnerInfo } from '../report/run-context.ts';
 import type { AppProcesses } from './managed-process.ts';
 import { recordingNotices } from './recording-notices.ts';
-import { provisionResources } from './resources.ts';
+import { provisionResources, type TargetAllocation } from './resources.ts';
 import { startDeclaredProcesses } from './app-processes.ts';
 import { HostReservations } from '@e2e-dev/core/lib/run/reservations';
 import { EngineResources, type ProvisionScope } from '@e2e-dev/core/lib/run/provision';
@@ -508,7 +508,7 @@ export async function run(options: RunOptions = {}): Promise<RunOutcome> {
   let services: RunServices = NO_SERVICES;
   let sessionStore: SessionStore | undefined;
   const engines = new EngineResources();
-  const reservations = new HostReservations((engine) => engines.reservedResources(engine));
+  const allocations = new Map<string, TargetAllocation>();
   const notice = (target: string, message: string): void => emit({ type: 'notice', target, message });
 
   // Hoisted: workers re-resolve the same project config and need these
@@ -1115,7 +1115,7 @@ export async function run(options: RunOptions = {}): Promise<RunOutcome> {
             plans,
             runWorkers,
             engines,
-            reservations,
+            allocations,
             { runId, projectRoot: config.projectRoot, signal: interrupted, headed: options.headed ?? false, notice },
             emit,
           ),
@@ -1247,44 +1247,35 @@ export async function run(options: RunOptions = {}): Promise<RunOutcome> {
       aiTraceRecorder = new AiTraceRecorder(processSecrets.redact);
       await registerAiTraceRecorder(aiTraceRecorder, loadAiSdk);
     }
-    const holdSteps = options.hold?.steps === true;
+    // A replacement inherits the slot's resource. Other targets and dedicated clients cannot take it.
+    const reservations = new HostReservations((engine, target) => {
+      const allocation = allocations.get(target);
+      return { reservedResources: engines.reservedResources(engine), count: allocation?.workers ?? 0, limit: allocation?.limit };
+    });
+    const workerOptions = {
+      runId, artifactsRoot, rerunDir, headed: options.headed ?? false, holdSteps: options.hold?.steps === true,
+      reserveHost: reservations.reserve,
+      resourceFor: (target: string, slot: number) => allocations.get(target)?.resources?.[slot],
+    };
     const spawn =
       workerConfigPath === undefined
         ? (await import('./in-process.ts')).inProcessSpawner({
-            config,
-            selection,
-            inMemory: options.tests,
-            runId,
-            artifactsRoot,
-            rerunDir,
-            sessionStore: store,
-            headed: options.headed ?? false,
-            debug,
-            holdSteps,
-            services,
-            reserveHost: reservations.reserve,
-            workerFor: resourceForSlot(plans),
+            ...workerOptions, config, selection, inMemory: options.tests, sessionStore: store, debug, services,
           })
         : childProcessSpawner({
+            ...workerOptions,
             configPath: workerConfigPath,
             projectRoot: config.projectRoot,
             configDigest: config.configDigest,
             cli,
             ports: config.ports,
-            runId,
-            artifactsRoot,
-            rerunDir,
-            headed: options.headed ?? false,
             sessionsRoot: layout.sessions,
             sessionKeyBase64: store.exportKeyForWorker(),
             debug: debug.enabled,
             aiTrace: aiTrace !== undefined,
-            holdSteps,
             services: services.wire,
             callService: services.call,
             env,
-            reserveHost: reservations.reserve,
-            workerFor: resourceForSlot(plans),
           });
 
     const hold = options.hold;
@@ -1425,7 +1416,7 @@ async function provisionEngines(
   plans: readonly TargetWorkPlan[],
   runWorkers: number,
   engines: EngineResources,
-  reservations: HostReservations,
+  allocations: Map<string, TargetAllocation>,
   scope: ProvisionScope,
   emit: (fact: RunEventFact) => void,
 ): Promise<TargetWorkPlan[]> {
@@ -1441,26 +1432,16 @@ async function provisionEngines(
     emit({ type: 'setup', step, state: 'started' });
     const startedMs = Date.now();
     const slots = plannedSlots(plan, runWorkers);
-    const { resources, workers, limit } = await provisionResources(engines, target, slots, scope);
-    // A worker slot stays reserved between workers so a guest cannot displace its replacement.
-    if (workers > 0) reservations.workers.set(target.name, { count: workers, limit });
+    const allocation = await provisionResources(engines, target, slots, scope);
+    if (allocation.workers > 0) allocations.set(target.name, allocation);
+    const { workers } = allocation;
     const capped = workers < slots ? withWorkerCap(plan, workers) : plan;
-    prepared.push(resources === undefined ? capped : { ...capped, workers: resources.length, resources });
+    prepared.push(allocation.resources === undefined ? capped : { ...capped, workers });
     if (!scope.signal.aborted) {
       emit({ type: 'setup', step, state: 'finished', durationMs: Date.now() - startedMs });
     }
   }
   return prepared;
-}
-
-/**
- * The entry of what a target's engine prepared that the worker in a slot
- * starts with: worker `n` gets entry `n`, and a replacement the entry of the
- * worker it replaces. Other targets' entries never reach it.
- */
-function resourceForSlot(plans: readonly TargetWorkPlan[]) {
-  const targets = new Map(plans.map((plan) => [plan.target.name, plan]));
-  return (targetName: string, workerSlot: number) => targets.get(targetName)!.resources?.[workerSlot];
 }
 
 /** The selection filters the options ask for, and the report `--last-failed` read them from. */

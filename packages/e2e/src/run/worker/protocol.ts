@@ -78,7 +78,7 @@ export interface WorkerBootstrap {
    * (`EngineProvisionResult.resources`), handed to `Engine.start` as it is;
    * absent when the engine prepared none.
    */
-  readonly worker?: unknown;
+  readonly resource?: unknown;
   readonly runId: string;
   readonly artifactsRoot: string;
   /** See `TargetExecutorOptions.rerunDir`. */

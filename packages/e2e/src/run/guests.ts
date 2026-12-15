@@ -13,6 +13,7 @@ import { keeps, type Keep } from './recording-modes.ts';
 import { withTimeout } from '@e2e-dev/core/lib/internal/time';
 import { artifactFile, type AttemptArtifacts } from '@e2e-dev/core/lib/run/artifacts';
 import type { SessionReport } from '@e2e-dev/core/lib/run/automation-session';
+import type { TestArtifacts } from './screenshots.ts';
 import type { AttemptRecord } from './records.ts';
 import type { StepRecorder } from '@e2e-dev/core/lib/run/steps';
 
@@ -25,6 +26,7 @@ export interface GuestName {
   readonly name: string;
   /** Filesystem-safe spelling of the actor name. */
   readonly key: string;
+  readonly screenshots?: TestArtifacts['screenshots'];
 }
 
 interface GuestSession {
@@ -248,7 +250,7 @@ export class AttemptGuestSessions {
    * recording `screen.startRecording` made is kept whatever the test's
    * `video` says, as the test asked for that one by name.
    */
-  private artifactsOf({ name: actor, key }: GuestName, own: Parameters<SessionReport['artifacts']>[0]): AttemptArtifacts {
+  private artifactsOf({ name: actor, key, screenshots }: GuestName, own: Parameters<SessionReport['artifacts']>[0]): AttemptArtifacts {
     const filed = this.artifacts.forContext({ actor, segments: [CONTEXT_DIR, `${this.options.videoPrefix}${key}`], ...own });
     this.dirs.push(filed.dir);
     /** A context the attempt settled without may still be closing: what it produces from then on is in no record. */
@@ -259,6 +261,7 @@ export class AttemptGuestSessions {
       ...filed,
       sink: {
         ...filed.sink,
+        ...(screenshots && { screenshots: { ...screenshots, context: key } }),
         register: (kind, relativePath, registration) => {
           refuseLate();
           if (kind !== 'video' || registration?.recording === true) return filed.sink.register(kind, relativePath, registration);

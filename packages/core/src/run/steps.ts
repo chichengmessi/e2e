@@ -20,7 +20,7 @@ import { APP_LOG_LIMITS } from '../engine/session-routes.ts';
 import type { AppEvent } from '../engine/surface.ts';
 import { MAX_EVENT_DETAIL_CHARS, type StepEvent } from './step-event.ts';
 import { compareScreens, type ScreenText, type StepScreen } from './step-screens.ts';
-import { insidePollRead, pollReadSignal } from '../expect/poll-scope.ts';
+import { readSignal } from './operation-scope.ts';
 import { processSecrets, registerProviderKeys } from './secrecy.ts';
 import { AppLogStore } from './log-stream.ts';
 
@@ -691,7 +691,7 @@ export class StepRecorder {
     const stack = stepStack(this.projectRoot);
     // A step inside another (an `onAction` hook's) or inside an `expect.poll`
     // read or a `toPass` block is part of what holds it, so only a top-level step waits.
-    if (this.hold?.steps === true && this.holdable && parent === undefined && !insidePollRead()) {
+    if (this.hold?.steps === true && this.holdable && parent === undefined && readSignal() === undefined) {
       return this.runHeld(this.hold.ask, { group, kind, api, label, stack, options, cancel: new AbortController(), promise: Promise.resolve() }, body);
     }
     return this.start(kind, api, label, stack, body, options, parent, group);
@@ -722,7 +722,7 @@ export class StepRecorder {
    * starts takes them in before its label is redacted.
    */
   private refuseInAbortedRead(): Promise<never> | undefined {
-    const reading = pollReadSignal();
+    const reading = readSignal();
     if (reading?.aborted === true) {
       const error = abortError(reading, cancelledError);
       markAbandonedRejection(error);
@@ -735,7 +735,7 @@ export class StepRecorder {
   private async executeGroup<T>(step: ActiveGroup, body: () => T | Promise<T>, options: StepGroupOptions): Promise<T> {
     const { record } = step;
     const startedMs = Date.now();
-    const reading = pollReadSignal();
+    const reading = readSignal();
     const cut = this.cutAfterCallsInside(step, this.cutSignal(reading, options.signal));
     try {
       const work = this.inside({ group: step }, async () => body());
@@ -830,7 +830,7 @@ export class StepRecorder {
 
       // Another step or an `expect.poll` read or a `toPass` block has a separate timer that
       // counts the pause.
-      if (this.current() !== undefined || insidePollRead()) {
+      if (this.current() !== undefined || readSignal() !== undefined) {
         throw new TestError(
           'INVALID_ARGUMENT',
           withHint(
@@ -966,7 +966,7 @@ export class StepRecorder {
   private async execute<T>(step: ActiveStep, body: () => Promise<T>, options: StepRunOptions, verifiesBefore: number): Promise<T> {
     const { record } = step;
     const startedMs = Date.now();
-    const reading = pollReadSignal();
+    const reading = readSignal();
     const signal = this.cutSignal(reading);
     try {
       // Model calls made inside the body are attributed to this step.
