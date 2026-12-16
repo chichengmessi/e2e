@@ -115,9 +115,13 @@ key in the [Nace console](https://console.nace.ai) and set `NACE_API_KEY`.
 ```ts title="e2e.config.ts"
 import { createTypeSafeAi } from '@ai-sdk/typesafe-ai';
 
+// Without a key, the provider would fall back to TYPESAFE_AI_API_KEY.
+const naceApiKey = process.env.NACE_API_KEY;
+if (!naceApiKey) throw new Error('Set NACE_API_KEY');
+
 const drex = createTypeSafeAi({
   baseURL: 'https://console.nace.ai/v1',
-  apiKey: process.env.NACE_API_KEY,
+  apiKey: naceApiKey,
   // Optional: tells Nace the calls come from e2e. It doesn't change answers.
   headers: { 'X-Nace-Client': 'e2e-nace/1' },
 });
